@@ -1,0 +1,33 @@
+<header><div><span class="eyebrow">ORACLE WEBCENTER CONTENT</span><h1>Object Storage Migration Manager</h1></div><span class="pill">Development · Live migration disabled</span></header>
+<main>
+  <div class="intro"><div><h2>Migration overview</h2><p>Plan date-based migration jobs and monitor verified revision counts.</p></div><button type="button" (click)="refresh()" [disabled]="loading">{{loading?'Refreshing…':'Refresh'}}</button></div>
+  <div *ngIf="error" class="alert error" role="alert">{{error}}</div>
+  <div *ngIf="message" class="alert" role="status">{{message}}</div>
+  <div class="cards" *ngIf="dashboard as d; else waiting">
+    <article><span>Total jobs</span><strong>{{d.totalJobs | number}}</strong></article>
+    <article><span>Draft jobs</span><strong>{{d.draftJobs | number}}</strong></article>
+    <article><span>Discovered revisions</span><strong>{{d.totalRevisions | number}}</strong></article>
+    <article><span>Verified migrations</span><strong class="success">{{d.migrated | number}}</strong></article>
+    <article><span>Failed revisions</span><strong class="failure">{{d.failed | number}}</strong></article>
+    <article><span>Pending / in progress</span><strong>{{d.pending | number}} / {{d.inProgress | number}}</strong></article>
+    <article><span>Other revision statuses</span><strong>{{d.other | number}}</strong></article>
+    <article><span>Verified logical volume (GB)</span><strong>{{verifiedGb | number:'1.0-2'}}</strong></article>
+  </div>
+  <ng-template #waiting><p>{{loading?'Loading dashboard…':'Dashboard unavailable.'}}</p></ng-template>
+  <section *ngIf="dashboard as d"><h2>Verified migration progress</h2><progress [value]="progress" max="100"></progress><p>{{progress | number:'1.0-2'}}% of discovered revisions. Storage reclaimed is not yet measured.</p></section>
+  <section><h2>Create migration draft</h2><p>Dates are inclusive planning parameters. Content discovery and execution will be implemented in the next phase.</p>
+    <form #f="ngForm" (ngSubmit)="create()">
+      <label>Job name<input name="name" [(ngModel)]="form.name" required maxlength="200"></label>
+      <label>From date<input type="date" name="from" [(ngModel)]="form.fromDate" required></label>
+      <label>To date<input type="date" name="to" [(ngModel)]="form.toDate" required></label>
+      <label>Source storage rule<input name="source" [(ngModel)]="form.sourceRule" required maxlength="100" placeholder="Configured WCC source rule"></label>
+      <label>Target storage rule<input name="target" [(ngModel)]="form.targetRule" required maxlength="100" placeholder="Configured WCC target rule"></label>
+      <p class="failure" *ngIf="!validRange">From date must not be after to date.</p>
+      <div class="actions"><button type="submit" [disabled]="f.invalid || !validRange || saving">{{saving?'Saving…':'Save draft'}}</button></div>
+    </form>
+  </section>
+  <section><h2>Recent migration jobs</h2><p>Latest 100 jobs · created time in UTC</p><div class="table-wrap"><table><thead><tr><th>Job</th><th>Date range</th><th>Source → target rule</th><th>Status</th><th>Created</th></tr></thead><tbody>
+    <tr *ngFor="let j of jobs"><td>{{j.name}}<small>{{j.id}}</small></td><td>{{j.fromDate}} – {{j.toDate}}</td><td>{{j.sourceRule}} → {{j.targetRule}}</td><td><span class="pill">{{j.status}}</span></td><td>{{j.createdAt | slice:0:19}}</td></tr>
+    <tr *ngIf="!jobs.length"><td colspan="5">No migration jobs recorded.</td></tr>
+  </tbody></table></div></section>
+</main>

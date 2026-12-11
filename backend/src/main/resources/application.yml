@@ -1,0 +1,31 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+spring:
+  application:
+    name: object-storage-migration
+  datasource:
+    url: jdbc:h2:file:./data/migration;MODE=Oracle
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema-h2.sql
+      continue-on-error: false
+---
+spring:
+  config:
+    activate:
+      on-profile: oracle
+  datasource:
+    url: ${MIG_DB_URL}
+    username: ${MIG_DB_USER}
+    password: ${MIG_DB_PASSWORD}
+    driver-class-name: oracle.jdbc.OracleDriver
+  sql:
+    init:
+      mode: never
