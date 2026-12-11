@@ -58,6 +58,12 @@ public class MigrationEngine {
         tx.executeWithoutResult(s->{
             if(db.update("UPDATE MIG_RUNTIME SET OWNER_ID=? WHERE ID=1 AND OWNER_ID IS NULL AND RUN_MODE=?",owner,settings.mode())!=1)
                 throw new IllegalStateException("Database belongs to another mode or migration instance; follow documented offline recovery");
+            // Bind the entire utility schema to one immutable environment and endpoint.
+            var bindings=db.query("SELECT ENV_NAME,ENDPOINT_ID FROM MIG_ENV_BINDING WHERE ID=1",(r,n)->List.of(r.getString(1),r.getString(2)));
+            if(bindings.isEmpty()){
+                if(settings.real()&&count("SELECT COUNT(*) FROM MIG_JOB")>0)throw new IllegalStateException("Existing real migration history requires reviewed offline environment binding");
+                db.update("INSERT INTO MIG_ENV_BINDING(ID,ENV_NAME,ENDPOINT_ID) VALUES(1,?,?)",settings.environment(),settings.endpointIdentity());
+            }else if(!bindings.getFirst().equals(List.of(settings.environment(),settings.endpointIdentity())))throw new IllegalStateException("Utility schema environment or WCC endpoint mismatch");
             // Previous requests may have reached WCC. Never assume they failed.
             db.update("UPDATE MIG_ATTEMPT SET ENDED_AT=?, ERROR_CODE='INTERRUPTED', ERROR_MESSAGE='Prior process stopped; reconcile before retry' WHERE ENDED_AT IS NULL",now());
             db.update("UPDATE MIG_CONTENT SET STATUS='RECONCILE_REQUIRED' WHERE STATUS IN ('IN_PROGRESS','VERIFYING')");

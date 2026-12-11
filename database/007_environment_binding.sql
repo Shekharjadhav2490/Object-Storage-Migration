@@ -1,0 +1,2 @@
+-- Apply in each dedicated environment utility schema, never WCC schema.
+CREATE TABLE MIG_ENV_BINDING (ID NUMBER PRIMARY KEY, ENV_NAME VARCHAR2(4) NOT NULL, ENDPOINT_ID VARCHAR2(1000) NOT NULL);

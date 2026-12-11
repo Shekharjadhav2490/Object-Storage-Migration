@@ -12,9 +12,11 @@ import org.springframework.core.env.Environment;
 public class MigrationSettings {
     private final Environment env;
     public MigrationSettings(Environment env){this.env=env;}
+    public String environment(){String name=env.getProperty("mig.environment","DEV");if(!Set.of("DEV","TEST","UAT","PROD").contains(name))throw new IllegalArgumentException("Invalid MIG_ENVIRONMENT");return name;}
+    public String endpointIdentity(){return real()?env.getProperty("mig.wcc-url",""):"demo";}
     public String mode(){return env.getProperty("mig.mode","demo");}
     public boolean real(){return "wcc".equals(mode());}
-    public boolean live(){return real()&&env.getProperty("mig.live-write",Boolean.class,false);}
+    public boolean live(){return real()&&env.getProperty("mig.live-write",Boolean.class,false)&&(!environment().equals("PROD")||env.getProperty("mig.prod-approved",Boolean.class,false));}
     public int maxRevisions(){return Math.clamp(env.getProperty("mig.max-revisions",Integer.class,1000),1,10000);}
     public int workers(){return Math.clamp(env.getProperty("mig.workers",Integer.class,1),1,64);}
     public int requestsPerSecond(){return Math.clamp(env.getProperty("mig.requests-per-second",Integer.class,10),1,100); }

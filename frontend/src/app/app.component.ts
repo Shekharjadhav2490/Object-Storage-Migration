@@ -33,13 +33,17 @@ interface JobEvent {type:string;detail:string;createdAt:string;}
 
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
 export class AppComponent implements OnInit,OnDestroy {
+  readonly environments=['DEV','TEST','UAT','PROD'];
+  environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number}|null=null;
   private http=inject(HttpClient);
+  openEnvironment(name:string){if(!this.environments.includes(name))return;window.location.assign('/'+name.toLowerCase()+'/');}
+  private api(path:string){const prefix=window.location.pathname.match(/^\/(dev|test|uat|prod)(?:\/|$)/)?.[1];return (prefix?'/'+prefix:'')+path;}
   private timer?:Subscription;
   private epoch=0;
   batchDays=7;batchRanges:BatchRange[]=[];portfolio:Portfolio|null=null;targetPrimaryTb=50;
-  previewBatches(){this.batchRanges=[];this.http.get<BatchRange[]>('/api/v1/portfolio/plan',{...this.options(),params:new HttpParams().set('from',this.form.fromDate).set('to',this.form.toDate).set('days',this.batchDays)}).subscribe({next:r=>this.batchRanges=r,error:e=>this.error=this.errorText(e)});}
+  previewBatches(){this.batchRanges=[];this.http.get<BatchRange[]>(this.api('/api/v1/portfolio/plan'),{...this.options(),params:new HttpParams().set('from',this.form.fromDate).set('to',this.form.toDate).set('days',this.batchDays)}).subscribe({next:r=>this.batchRanges=r,error:e=>this.error=this.errorText(e)});}
   useBatch(r:BatchRange){this.form={...this.form,fromDate:r.fromDate,toDate:r.toDate};}
-  loadPortfolio(){this.portfolio=null;this.http.get<Portfolio>('/api/v1/portfolio/progress',{...this.options(),params:new HttpParams().set('source',this.form.sourceRule).set('target',this.form.targetRule)}).subscribe({next:r=>this.portfolio=r,error:e=>this.error=this.errorText(e)});}
+  loadPortfolio(){this.portfolio=null;this.http.get<Portfolio>(this.api('/api/v1/portfolio/progress'),{...this.options(),params:new HttpParams().set('source',this.form.sourceRule).set('target',this.form.targetRule)}).subscribe({next:r=>this.portfolio=r,error:e=>this.error=this.errorText(e)});}
   period:Period='DAILY';
   history:RepositoryHistory|null=null;
   repositoryRate:RepositoryRate|null=null;
@@ -51,8 +55,8 @@ export class AppComponent implements OnInit,OnDestroy {
     this.repositoryRate=null;
     const options=this.options();
     this.repositoryRequest=forkJoin({
-      history:this.http.get<RepositoryHistory>('/api/v1/portfolio/history',{...options,params:{period:this.period}}),
-      rate:this.http.get<RepositoryRate>('/api/v1/portfolio/throughput',options)
+      history:this.http.get<RepositoryHistory>(this.api('/api/v1/portfolio/history'),{...options,params:{period:this.period}}),
+      rate:this.http.get<RepositoryRate>(this.api('/api/v1/portfolio/throughput'),options)
     }).subscribe({
       next:r=>{this.history=r.history;this.repositoryRate=r.rate;},
       error:e=>this.error=this.errorText(e)
@@ -60,7 +64,7 @@ export class AppComponent implements OnInit,OnDestroy {
   }
   workerDetails:WorkerDetail[]=[];
   workers:Workers|null=null;workerLimit=1;
-  setWorkerLimit(){this.http.post<Workers>('/api/v1/workers/limit?value='+encodeURIComponent(this.workerLimit),null,this.options()).subscribe({next:r=>this.workers=r,error:e=>this.error=this.errorText(e)});}
+  setWorkerLimit(){this.http.post<Workers>(this.api('/api/v1/workers/limit?value=')+encodeURIComponent(this.workerLimit),null,this.options()).subscribe({next:r=>this.workers=r,error:e=>this.error=this.errorText(e)});}
   session:Session|null=null;rate:Rate|null=null;notices:Notice[]=[];audit:Audit[]=[];showAudit=false;
   dashboard:Dashboard|null=null; settings:Settings|null=null; jobs:Job[]=[];
   form:JobDraft={name:'',fromDate:'',toDate:'',sourceRule:'',targetRule:''};
@@ -85,16 +89,16 @@ export class AppComponent implements OnInit,OnDestroy {
   connect(){this.repositoryRequest?.unsubscribe();this.history=null;this.repositoryRate=null;this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
-    forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard',this.options()),jobs:this.http.get<Job[]>('/api/v1/jobs',this.options()),
-      settings:this.http.get<Settings>('/api/v1/settings',this.options()),session:this.http.get<Session>('/api/v1/session',this.options()),workers:this.http.get<Workers>('/api/v1/workers',this.options()),workerDetails:this.http.get<WorkerDetail[]>('/api/v1/workers/details',this.options())}).subscribe({
-      next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.session=r.session;if(!this.workers)this.workerLimit=r.workers.dispatchLimit;this.workers=r.workers;this.workerDetails=r.workerDetails;this.loading=false;if(this.selectedId)this.loadDetails();},
+    forkJoin({environment:this.http.get<NonNullable<AppComponent["environmentInfo"]>>(this.api('/api/v1/environment'),this.options()),dashboard:this.http.get<Dashboard>(this.api('/api/v1/dashboard'),this.options()),jobs:this.http.get<Job[]>(this.api('/api/v1/jobs'),this.options()),
+      settings:this.http.get<Settings>(this.api('/api/v1/settings'),this.options()),session:this.http.get<Session>(this.api('/api/v1/session'),this.options()),workers:this.http.get<Workers>(this.api('/api/v1/workers'),this.options()),workerDetails:this.http.get<WorkerDetail[]>(this.api('/api/v1/workers/details'),this.options())}).subscribe({
+      next:r=>{this.environmentInfo=r.environment;this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.session=r.session;if(!this.workers)this.workerLimit=r.workers.dispatchLimit;this.workers=r.workers;this.workerDetails=r.workerDetails;this.loading=false;if(this.selectedId)this.loadDetails();},
       error:e=>{this.loading=false;this.error=this.errorText(e);}
     });
   }
   create(){
     if(this.saving||!this.validRange||!this.canWrite)return;
     this.saving=true;this.error='';this.message='';
-    this.http.post<Job>('/api/v1/jobs',this.form,this.options()).subscribe({
+    this.http.post<Job>(this.api('/api/v1/jobs'),this.form,this.options()).subscribe({
       next:j=>{this.saving=false;this.message='Draft saved. Discover the content before starting migration.';this.form.name='';this.select(j.id);this.refresh();},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
@@ -103,7 +107,7 @@ export class AppComponent implements OnInit,OnDestroy {
   private params(limit=this.limit){return new HttpParams().set('status',this.filter).set('offset',this.offset).set('limit',limit);}
   loadDetails(){
     if(!this.selectedId)return;const id=this.selectedId,epoch=++this.epoch;this.detailLoading=true;
-    const base='/api/v1/jobs/'+encodeURIComponent(id);
+    const base=this.api('/api/v1/jobs/')+encodeURIComponent(id);
     forkJoin({summary:this.http.get<Summary>(base+'/summary',this.options()),page:this.http.get<Page>(base+'/items',{...this.options(),params:this.params()}),
       events:this.http.get<JobEvent[]>(base+'/events',this.options()),rate:this.http.get<Rate>(base+'/metrics',this.options()),notices:this.http.get<Notice[]>(base+'/notifications',this.options())}).subscribe({
       next:r=>{if(epoch!==this.epoch)return;this.summary=r.summary;this.page=r.page;this.events=r.events;this.rate=r.rate;this.notices=r.notices;this.detailLoading=false;},
@@ -119,7 +123,7 @@ export class AppComponent implements OnInit,OnDestroy {
   action(action:string){
     if(!this.selectedId||this.saving||!this.canWrite)return;
     if(['start','resume','cancel'].includes(action)&&!window.confirm(action==='cancel'?'Cancel unstarted entries? Completed and uncertain results are retained.':this.settings?.mode==='wcc'?'Execute real WCC storage-rule updates for this approved manifest?':'Run the simulated migration?'))return;
-    const base='/api/v1/jobs/'+encodeURIComponent(this.selectedId);
+    const base=this.api('/api/v1/jobs/')+encodeURIComponent(this.selectedId);
     this.post(base+(action==='discover'?'/discover':'/actions/'+action),action==='discover'?'Read-only discovery requested.':action+' requested.');
   }
   private post(url:string,message:string){
@@ -132,34 +136,34 @@ export class AppComponent implements OnInit,OnDestroy {
   inspect(item:Item){
     this.selectedItem=item;this.attempts=[];this.integrity=null;this.renditions=[];
     const id=this.selectedId;
-    this.http.get<Integrity|null>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/integrity',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.integrity=r;},error:e=>this.error=this.errorText(e)});
-    this.http.get<Rendition[]>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/renditions',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.renditions=r;},error:e=>this.error=this.errorText(e)});
-    this.http.get<Attempt[]>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/attempts',this.options()).subscribe({
+    this.http.get<Integrity|null>(this.api('/api/v1/jobs/')+encodeURIComponent(id)+'/items/'+item.id+'/integrity',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.integrity=r;},error:e=>this.error=this.errorText(e)});
+    this.http.get<Rendition[]>(this.api('/api/v1/jobs/')+encodeURIComponent(id)+'/items/'+item.id+'/renditions',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.renditions=r;},error:e=>this.error=this.errorText(e)});
+    this.http.get<Attempt[]>(this.api('/api/v1/jobs/')+encodeURIComponent(id)+'/items/'+item.id+'/attempts',this.options()).subscribe({
       next:a=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.attempts=a;},error:e=>this.error=this.errorText(e)
     });
   }
   reconcile(item:Item){
     if(!this.canWrite)return;
     if(!window.confirm('Run read-only verification? No new migration write will be issued.'))return;
-    this.post('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/items/'+item.id+'/reconcile','Reconciliation requested.');
+    this.post(this.api('/api/v1/jobs/')+encodeURIComponent(this.selectedId)+'/items/'+item.id+'/reconcile','Reconciliation requested.');
   }
   exportCsv(){
     if(!this.selectedId)return;
-    this.http.get('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/report.csv',{...this.options(),params:this.params(),responseType:'blob'}).subscribe({
+    this.http.get(this.api('/api/v1/jobs/')+encodeURIComponent(this.selectedId)+'/report.csv',{...this.options(),params:this.params(),responseType:'blob'}).subscribe({
       next:blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='migration-report-'+this.offset+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
       error:e=>this.error=this.errorText(e)
     });
   }
   exportExcel(){
     if(!this.selectedId)return;
-    this.http.get('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/report.xlsx',{...this.options(),params:new HttpParams().set('status',this.filter),responseType:'blob'}).subscribe({
+    this.http.get(this.api('/api/v1/jobs/')+encodeURIComponent(this.selectedId)+'/report.xlsx',{...this.options(),params:new HttpParams().set('status',this.filter),responseType:'blob'}).subscribe({
       next:blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='migration-report.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
       error:e=>this.error=this.errorText(e)
     });
   }
   loadAudit(){
     if(this.session?.role!=='ADMIN')return;this.showAudit=true;
-    this.http.get<Audit[]>('/api/v1/admin/audit',this.options()).subscribe({next:r=>this.audit=r,error:e=>this.error=this.errorText(e)});
+    this.http.get<Audit[]>(this.api('/api/v1/admin/audit'),this.options()).subscribe({next:r=>this.audit=r,error:e=>this.error=this.errorText(e)});
   }
   private errorText(e:HttpErrorResponse):string{
     if(e.status===401)return 'Operator key required or invalid. Enter the local operator key to connect.';
