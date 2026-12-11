@@ -54,9 +54,12 @@ Live pilot requires explicit MIG_EXPECTED_CORE_RENDITIONS (none, web, alternate,
 - POST /api/v1/jobs/{id}/items/{itemId}/reconcile (read-only)
 - GET /api/v1/jobs/{id}/report.csv?status=&offset=0&limit=1000 (paginated CSV)
 
+## Windows hosting
+See deployment/WINDOWS_SERVER.md. The worker capacity is configured at startup; Admin may adjust the dispatch limit within that capacity while running. Global API pacing defaults to 10 requests/sec. Runtime limit resets on restart.
+
 ## Safety and limitations
 A configurable UTC daily write window (`MIG_WINDOW_START_UTC`, `MIG_WINDOW_END_UTC`) allows automatic dispatch only inside the window; in-flight requests settle. Primary checksum streams are capped at 100 MB per revision by default (`MIG_MAX_CHECKSUM_BYTES`); larger files fail before writes until an approved higher limit is configured. No downloaded files are persisted.
-A pilot ceiling of 1,000 revisions per job by default (configurable to 10,000) and one worker by default (up to eight) are deliberate. This is a single-instance JDBC worker implementation, not the earlier proposed Spring Batch implementation. Do not run multiple instances against one schema; persistent ownership prevents accidental concurrent startup. A hard crash retains ownership until manual offline recovery. No WCC repository writes, physical file deletion or direct OCI uploads.
+A pilot ceiling of 1,000 revisions per job by default (configurable to 10,000) and one worker by default (up to 64) are deliberate. This is a single-instance JDBC worker implementation, not the earlier proposed Spring Batch implementation. Do not run multiple instances against one schema; persistent ownership prevents accidental concurrent startup. A hard crash retains ownership until manual offline recovery. No WCC repository writes, physical file deletion or direct OCI uploads.
 
 WCC search scope is original document creation date, then eligible released non-checked-out revisions with the selected source rule. Search results depend on the WCC index and service account. Unindexed/non-released records and revisions not represented by search results are not covered. Search query format, date semantics, pagination and historical revision coverage need validation against actual WCC.
 

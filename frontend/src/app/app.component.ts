@@ -17,6 +17,7 @@ interface Page {total:number;offset:number;limit:number;items:Item[];}
 interface Attempt {attempt:number;startedAt:string;endedAt:string|null;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;}
 interface Integrity {sourceSha256:string;destinationSha256:string|null;sourceBytes:number;destinationBytes:number|null;sourceReadAt:string;destinationReadAt:string|null;match:boolean;}
 interface Rendition {rendition:string;sourceSha256:string;destinationSha256:string|null;sourceBytes:number;destinationBytes:number|null;checkedAt:string|null;match:boolean;}
+interface Workers {capacity:number;dispatchLimit:number;active:number;available:number;settledTasks:number;requestsPerSecond:number;heapUsedBytes:number;heapMaxBytes:number;}
 interface Session {role:string;actor:string;notificationsEnabled:boolean;}
 interface Rate {verifiedLastHour:number;bytesLastHour:number;remainingBytes:number;mbPerSecond:number;estimatedHours:number|null;}
 interface Notice {eventId:number;eventType:string;status:string;createdAt:string;sentAt:string|null;errorCode:string|null;}
@@ -28,6 +29,8 @@ export class AppComponent implements OnInit,OnDestroy {
   private http=inject(HttpClient);
   private timer?:Subscription;
   private epoch=0;
+  workers:Workers|null=null;workerLimit=1;
+  setWorkerLimit(){this.http.post<Workers>('/api/v1/workers/limit?value='+encodeURIComponent(this.workerLimit),null,this.options()).subscribe({next:r=>this.workers=r,error:e=>this.error=this.errorText(e)});}
   session:Session|null=null;rate:Rate|null=null;notices:Notice[]=[];audit:Audit[]=[];showAudit=false;
   dashboard:Dashboard|null=null; settings:Settings|null=null; jobs:Job[]=[];
   form:JobDraft={name:'',fromDate:'',toDate:'',sourceRule:'',targetRule:''};
@@ -49,12 +52,12 @@ export class AppComponent implements OnInit,OnDestroy {
   get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
   get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
   private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey}:{})};}
-  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.settings=null;this.session=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
     forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard',this.options()),jobs:this.http.get<Job[]>('/api/v1/jobs',this.options()),
-      settings:this.http.get<Settings>('/api/v1/settings',this.options()),session:this.http.get<Session>('/api/v1/session',this.options())}).subscribe({
-      next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.session=r.session;this.loading=false;if(this.selectedId)this.loadDetails();},
+      settings:this.http.get<Settings>('/api/v1/settings',this.options()),session:this.http.get<Session>('/api/v1/session',this.options()),workers:this.http.get<Workers>('/api/v1/workers',this.options())}).subscribe({
+      next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.session=r.session;if(!this.workers)this.workerLimit=r.workers.dispatchLimit;this.workers=r.workers;this.loading=false;if(this.selectedId)this.loadDetails();},
       error:e=>{this.loading=false;this.error=this.errorText(e);}
     });
   }

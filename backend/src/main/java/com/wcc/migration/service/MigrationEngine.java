@@ -27,8 +27,19 @@ public class MigrationEngine {
     private final ExecutorService pool;
     private boolean closing=false;
     private int active=0, consecutiveTransient=0;
+    private int dispatchLimit;
+    private final java.util.concurrent.atomic.LongAdder settledTasks=new java.util.concurrent.atomic.LongAdder();
+    public synchronized Map<String,Object> workerMetrics(){
+        var runtime=Runtime.getRuntime();
+        return Map.of("capacity",settings.workers(),"dispatchLimit",dispatchLimit,"active",active,"available",Math.max(0,dispatchLimit-active),"settledTasks",settledTasks.sum(),"requestsPerSecond",settings.requestsPerSecond(),"heapUsedBytes",runtime.totalMemory()-runtime.freeMemory(),"heapMaxBytes",runtime.maxMemory());
+    }
+    public synchronized void dispatchLimit(int limit){
+        if(limit<1||limit>settings.workers())throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Worker limit outside startup capacity");
+        dispatchLimit=limit;
+    }
     public MigrationEngine(JdbcTemplate db,TransactionTemplate tx,WccGateway gateway,MigrationSettings settings){
         this.db=db;this.tx=tx;this.gateway=gateway;this.settings=settings;
+        this.dispatchLimit=settings.workers();
         this.pool=Executors.newFixedThreadPool(settings.workers(),Thread.ofPlatform().name("migration-worker-",1).factory());
     }
     private Timestamp now(){return Timestamp.from(Instant.now());}
@@ -176,7 +187,7 @@ public class MigrationEngine {
         if(consecutiveTransient>=3){
             tx.executeWithoutResult(s->{status(id,"PAUSED");event(id,"CIRCUIT_PAUSED","Three consecutive transient failures; investigate connectivity");});return;
         }
-        while(settings.windowOpen() && active<settings.workers()){
+        while(settings.windowOpen() && active<dispatchLimit){
             Work w=claim(id);if(w==null)break;
             submit(()->run(w,false));
         }
@@ -187,7 +198,7 @@ public class MigrationEngine {
     }
     private synchronized void submit(Runnable task){
         active++;
-        try{pool.submit(()->{try{task.run();}finally{synchronized(this){active--;}}});}
+        try{pool.submit(()->{try{task.run();}finally{settledTasks.increment();synchronized(this){active--;}}});}
         catch(RejectedExecutionException e){active--;throw e;}
     }
     private void finish(Work w,String state,Integer http,String code,String detail){

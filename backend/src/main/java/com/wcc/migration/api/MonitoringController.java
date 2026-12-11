@@ -16,7 +16,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class MonitoringController {
     private final JdbcTemplate db;
     private final MigrationSettings settings;
-    public MonitoringController(JdbcTemplate db,MigrationSettings settings){this.db=db;this.settings=settings;}
+    private final com.wcc.migration.service.MigrationEngine engine;
+    public MonitoringController(JdbcTemplate db,MigrationSettings settings,com.wcc.migration.service.MigrationEngine engine){this.db=db;this.settings=settings;this.engine=engine;}
+    @GetMapping("/workers") Map<String,Object> workers(){return engine.workerMetrics();}
+    @PostMapping("/workers/limit") Map<String,Object> limit(@RequestParam int value,jakarta.servlet.http.HttpServletRequest request){
+        if(!"ADMIN".equals(request.getAttribute("mig.role")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Admin required");
+        engine.dispatchLimit(value);return engine.workerMetrics();
+    }
     @GetMapping("/session")
     Map<String,Object> session(HttpServletRequest request){return Map.of("role",request.getAttribute("mig.role"),"actor",request.getAttribute("mig.actor"),"notificationsEnabled",settings.notifications());}
     public record Rate(long verifiedLastHour,long bytesLastHour,long remainingBytes,double mbPerSecond,Double estimatedHours){}
