@@ -25,7 +25,7 @@ public class OracleWccGateway implements WccGateway {
     private final int maxPages;
     private final Set<String> expectedCore;
     public OracleWccGateway(String base,String bearer,String user,String password,String queryTemplate,
-                            Set<String> buckets,int maxPages,ObjectMapper json,Set<String> expectedCore) {
+                            Set<String> buckets,int maxPages,ObjectMapper json,Set<String> expectedCore,int requestsPerSecond) {
         URI uri=URI.create(base);
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null ||
             uri.getQuery()!=null || uri.getFragment()!=null || !uri.getPath().replaceAll("/+$","").endsWith("/documents/wcc/api/v1.1"))
@@ -39,7 +39,10 @@ public class OracleWccGateway implements WccGateway {
         var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
             .followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofMinutes(5));
-        client=RestClient.builder().requestFactory(factory).defaultHeaders(h->{
+        var limiter=new ApiPacer(requestsPerSecond);
+        client=RestClient.builder().requestFactory(factory).requestInterceptor((request,body,execution)->{
+            limiter.acquire();return execution.execute(request,body);
+        }).defaultHeaders(h->{
             h.setAccept(java.util.List.of(MediaType.APPLICATION_JSON));
             if(!bearer.isBlank())h.setBearerAuth(bearer);else h.setBasicAuth(user,password);
         }).build();

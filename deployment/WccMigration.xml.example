@@ -1,0 +1,14 @@
+<service>
+  <id>WccMigration</id>
+  <name>WCC Migration Manager</name>
+  <description>Local WCC migration pilot backend</description>
+  <executable>C:\Java\jdk-21\bin\java.exe</executable>
+  <arguments>-Xms512m -Xmx4g -jar "%BASE%\migration.jar"</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <stoptimeout>60 sec</stoptimeout>
+  <log mode="roll"/>
+  <env name="MIG_LIVE_WRITE" value="false"/>
+  <env name="MIG_WORKERS" value="1"/>
+  <env name="MIG_REQUESTS_PER_SECOND" value="10"/>
+</service>

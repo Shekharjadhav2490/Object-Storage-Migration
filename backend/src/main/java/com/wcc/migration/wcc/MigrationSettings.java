@@ -16,7 +16,8 @@ public class MigrationSettings {
     public boolean real(){return "wcc".equals(mode());}
     public boolean live(){return real()&&env.getProperty("mig.live-write",Boolean.class,false);}
     public int maxRevisions(){return Math.clamp(env.getProperty("mig.max-revisions",Integer.class,1000),1,10000);}
-    public int workers(){return Math.clamp(env.getProperty("mig.workers",Integer.class,1),1,8);}
+    public int workers(){return Math.clamp(env.getProperty("mig.workers",Integer.class,1),1,64);}
+    public int requestsPerSecond(){return Math.clamp(env.getProperty("mig.requests-per-second",Integer.class,10),1,100); }
     public int retrySeconds(){return Math.clamp(env.getProperty("mig.retry-seconds",Integer.class,30),1,3600);}
     public long maxChecksumBytes(){return Math.clamp(env.getProperty("mig.max-checksum-bytes",Long.class,100_000_000L),1L,2_000_000_000L);}
     public String windowStart(){return env.getProperty("mig.window-start-utc","");}
@@ -65,6 +66,6 @@ public class MigrationSettings {
         }
         return new OracleWccGateway(env.getProperty("mig.wcc-url",""),env.getProperty("mig.wcc-token",""),
             env.getProperty("mig.wcc-user",""),env.getProperty("mig.wcc-password",""),env.getProperty("mig.search-template",""),
-            set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json,expectedCore());
+            set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json,expectedCore(),requestsPerSecond());
     }
 }

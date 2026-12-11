@@ -29,7 +29,7 @@ public class MigrationEngine {
     private int active=0, consecutiveTransient=0;
     public MigrationEngine(JdbcTemplate db,TransactionTemplate tx,WccGateway gateway,MigrationSettings settings){
         this.db=db;this.tx=tx;this.gateway=gateway;this.settings=settings;
-        this.pool=Executors.newFixedThreadPool(settings.workers());
+        this.pool=Executors.newFixedThreadPool(settings.workers(),Thread.ofPlatform().name("migration-worker-",1).factory());
     }
     private Timestamp now(){return Timestamp.from(Instant.now());}
     private long count(String sql,Object... args){return db.queryForObject(sql,Long.class,args);}
