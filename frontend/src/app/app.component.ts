@@ -1,46 +1,113 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { forkJoin } from 'rxjs';
+import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
+import { forkJoin, interval, Subscription } from 'rxjs';
 
 interface Dashboard {
-  totalJobs: number; draftJobs: number; totalRevisions: number; migrated: number;
-  failed: number; pending: number; inProgress: number; other: number; verifiedBytes: number;
-  liveMigrationEnabled: boolean;
+  totalJobs:number; draftJobs:number; totalRevisions:number; migrated:number; failed:number;
+  pending:number; inProgress:number; other:number; verifiedBytes:number; liveMigrationEnabled:boolean;
 }
-interface JobDraft { name: string; fromDate: string; toDate: string; sourceRule: string; targetRule: string; }
-interface Job extends JobDraft { id: string; status: string; createdAt: string; }
+interface Settings {mode:string;liveMigrationEnabled:boolean;workers:number;maxRevisions:number;retrySeconds:number;}
+interface JobDraft {name:string;fromDate:string;toDate:string;sourceRule:string;targetRule:string;}
+interface Job extends JobDraft {id:string;status:string;createdAt:string;}
+interface Summary {uniqueContentIds:number;logicalBytes:number;verifiedBytes:number;states:Record<string,number>;}
+interface Item {id:number;did:number;contentId:string;revision:string;contentDate:string;sourceRule:string;targetRule:string;bytes:number;status:string;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;attempts:number;}
+interface Page {total:number;offset:number;limit:number;items:Item[];}
+interface Attempt {attempt:number;startedAt:string;endedAt:string|null;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;}
+interface JobEvent {type:string;detail:string;createdAt:string;}
 
-@Component({
-  selector:'app-root', standalone:true, imports:[CommonModule, FormsModule],
-  templateUrl:'./app.component.html'
-})
-export class AppComponent implements OnInit {
+@Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
+export class AppComponent implements OnInit,OnDestroy {
   private http=inject(HttpClient);
-  dashboard: Dashboard | null=null;
-  jobs: Job[]=[];
-  form: JobDraft={name:'',fromDate:'',toDate:'',sourceRule:'',targetRule:''};
-  loading=false; saving=false; error=''; message='';
-  ngOnInit(){ this.refresh(); }
-  get validRange(){ return !this.form.fromDate || !this.form.toDate || this.form.fromDate<=this.form.toDate; }
-  get verifiedGb(){ return (this.dashboard?.verifiedBytes ?? 0)/1e9; }
-  get progress(){ return this.dashboard?.totalRevisions ? this.dashboard.migrated/this.dashboard.totalRevisions*100 : 0; }
-  refresh(){
-    this.loading=true; this.error='';
-    forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard'),jobs:this.http.get<Job[]>('/api/v1/jobs')})
-      .subscribe({next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.loading=false;},
-        error:e=>{this.loading=false;this.error=this.errorText(e);}});
+  private timer?:Subscription;
+  private epoch=0;
+  dashboard:Dashboard|null=null; settings:Settings|null=null; jobs:Job[]=[];
+  form:JobDraft={name:'',fromDate:'',toDate:'',sourceRule:'',targetRule:''};
+  keyInput=''; private operatorKey='';
+  loading=false; detailLoading=false; saving=false; error='';message='';
+  selectedId='';summary:Summary|null=null;page:Page|null=null;events:JobEvent[]=[];
+  filter='';offset=0;limit=50;selectedItem:Item|null=null;attempts:Attempt[]=[];
+  readonly statuses=['PENDING','IN_PROGRESS','VERIFYING','SUCCESS','FAILED','RETRY_PENDING','SKIPPED','RECONCILE_REQUIRED','VALIDATION_FAILED','CANCELLED'];
+  readonly actions=[{id:'start',label:'Start',states:['READY']},{id:'pause',label:'Pause',states:['RUNNING']},
+    {id:'resume',label:'Resume',states:['PAUSED']},{id:'retry',label:'Prepare failed retry',states:['PAUSED','COMPLETED_WITH_ERRORS']},
+    {id:'cancel',label:'Cancel unstarted',states:['DRAFT','READY','PAUSED','FAILED']}];
+  ngOnInit(){this.refresh();this.timer=interval(5000).subscribe(()=>{if(!this.loading&&!this.saving)this.refresh(true);});}
+  ngOnDestroy(){this.timer?.unsubscribe();}
+  get validRange(){return !this.form.fromDate||!this.form.toDate||this.form.fromDate<=this.form.toDate;}
+  get selected(){return this.jobs.find(j=>j.id===this.selectedId);}
+  get verifiedGb(){return (this.dashboard?.verifiedBytes??0)/1e9;}
+  get progress(){return this.dashboard?.totalRevisions?100*this.dashboard.migrated/this.dashboard.totalRevisions:0;}
+  get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
+  get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
+  private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey}:{})};}
+  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.settings=null;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  refresh(quiet=false){
+    if(this.loading)return;this.loading=true;if(!quiet)this.error='';
+    forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard',this.options()),jobs:this.http.get<Job[]>('/api/v1/jobs',this.options()),
+      settings:this.http.get<Settings>('/api/v1/settings',this.options())}).subscribe({
+      next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.loading=false;if(this.selectedId)this.loadDetails();},
+      error:e=>{this.loading=false;this.error=this.errorText(e);}
+    });
   }
   create(){
-    if(this.saving || !this.validRange) return;
-    this.saving=true; this.error=''; this.message='';
-    this.http.post<Job>('/api/v1/jobs',this.form).subscribe({
-      next:()=>{this.saving=false;this.message='Draft saved. No content migration has been started.';this.form.name='';this.refresh();},
+    if(this.saving||!this.validRange)return;
+    this.saving=true;this.error='';this.message='';
+    this.http.post<Job>('/api/v1/jobs',this.form,this.options()).subscribe({
+      next:j=>{this.saving=false;this.message='Draft saved. Discover the content before starting migration.';this.form.name='';this.select(j.id);this.refresh();},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }
-  private errorText(e:HttpErrorResponse):string {
-    return typeof e.error?.message==='string' ? e.error.message : 'Request failed. Check the local backend and database.';
+  select(id:string){this.selectedId=id;this.filter='';this.offset=0;this.selectedItem=null;this.attempts=[];this.summary=null;this.page=null;this.events=[];this.loadDetails();}
+  private params(limit=this.limit){return new HttpParams().set('status',this.filter).set('offset',this.offset).set('limit',limit);}
+  loadDetails(){
+    if(!this.selectedId)return;const id=this.selectedId,epoch=++this.epoch;this.detailLoading=true;
+    const base='/api/v1/jobs/'+encodeURIComponent(id);
+    forkJoin({summary:this.http.get<Summary>(base+'/summary',this.options()),page:this.http.get<Page>(base+'/items',{...this.options(),params:this.params()}),
+      events:this.http.get<JobEvent[]>(base+'/events',this.options())}).subscribe({
+      next:r=>{if(epoch!==this.epoch)return;this.summary=r.summary;this.page=r.page;this.events=r.events;this.detailLoading=false;},
+      error:e=>{if(epoch!==this.epoch)return;this.detailLoading=false;this.error=this.errorText(e);}
+    });
+  }
+  changeFilter(){this.offset=0;this.selectedItem=null;this.attempts=[];this.loadDetails();}
+  changePage(delta:number){this.offset=Math.max(0,this.offset+delta*this.limit);this.selectedItem=null;this.attempts=[];this.loadDetails();}
+  allowed(a:{id:string;states:string[]}){
+    if(this.saving||!this.selected||!a.states.includes(this.selected.status))return false;
+    return !['start','resume'].includes(a.id)||this.settings?.mode==='demo'||this.settings?.liveMigrationEnabled===true;
+  }
+  action(action:string){
+    if(!this.selectedId||this.saving)return;
+    if(['start','resume','cancel'].includes(action)&&!window.confirm(action==='cancel'?'Cancel unstarted entries? Completed and uncertain results are retained.':this.settings?.mode==='wcc'?'Execute real WCC storage-rule updates for this approved manifest?':'Run the simulated migration?'))return;
+    const base='/api/v1/jobs/'+encodeURIComponent(this.selectedId);
+    this.post(base+(action==='discover'?'/discover':'/actions/'+action),action==='discover'?'Read-only discovery requested.':action+' requested.');
+  }
+  private post(url:string,message:string){
+    this.saving=true;this.error='';this.message='';
+    this.http.post<void>(url,{},this.options()).subscribe({
+      next:()=>{this.saving=false;this.message=message;this.refresh();this.loadDetails();},
+      error:e=>{this.saving=false;this.error=this.errorText(e);}
+    });
+  }
+  inspect(item:Item){
+    this.selectedItem=item;this.attempts=[];
+    const id=this.selectedId;
+    this.http.get<Attempt[]>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/attempts',this.options()).subscribe({
+      next:a=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.attempts=a;},error:e=>this.error=this.errorText(e)
+    });
+  }
+  reconcile(item:Item){
+    if(!window.confirm('Run read-only verification? No new migration write will be issued.'))return;
+    this.post('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/items/'+item.id+'/reconcile','Reconciliation requested.');
+  }
+  exportCsv(){
+    if(!this.selectedId)return;
+    this.http.get('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/report.csv',{...this.options(),params:this.params(),responseType:'blob'}).subscribe({
+      next:blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='migration-report-'+this.offset+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
+      error:e=>this.error=this.errorText(e)
+    });
+  }
+  private errorText(e:HttpErrorResponse):string{
+    if(e.status===401)return 'Operator key required or invalid. Enter the local operator key to connect.';
+    return typeof e.error?.message==='string'?e.error.message:'Request failed. Check the local backend and database. HTTP '+e.status;
   }
 }

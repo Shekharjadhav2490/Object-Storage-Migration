@@ -54,7 +54,7 @@ public class OracleWccGateway implements WccGateway {
     }
     private WccFailure http(RestClientResponseException e){
         int s=e.getStatusCode().value();
-        return new WccFailure(s,"WCC_HTTP_"+s,"WCC returned HTTP "+s+" ("+e.getStatusText().replaceAll("[^A-Za-z0-9 -]","")+")",s==429||s>=500);
+        return new WccFailure(s,"WCC_HTTP_"+s,"WCC returned HTTP "+s+"; inspect restricted WCC logs for the server diagnostic",s==429||s>=500);
     }
     private WccFailure bad(String message){return new WccFailure(null,"WCC_CONTRACT",message,false);}
     private String required(JsonNode node,String key){
@@ -102,7 +102,7 @@ public class OracleWccGateway implements WccGateway {
                     if(!source.equals(required(v,"xStorageRule")))continue;
                     String status=required(v,"dStatus");
                     if(!status.equalsIgnoreCase("RELEASED"))continue;
-                    if(v.path("dIsCheckedOut").asBoolean(false))continue;
+                    if(!v.hasNonNull("dIsCheckedOut") || !isNotCheckedOut(v))continue;
                     consumer.accept(new Revision(number(v,"dID"),required(v,"dDocName"),required(v,"dRevLabel"),
                         date(v,"dInDate"),source,number(v,"dFileSize")));
                 }
@@ -112,6 +112,9 @@ public class OracleWccGateway implements WccGateway {
         }
         throw bad("Search page safety limit reached; narrow the date range");
     }
+    private boolean isNotCheckedOut(JsonNode node){
+        String value=node.path("dIsCheckedOut").asText("");return value.equalsIgnoreCase("false")||value.equals("0");
+    }
     @Override public Inspection inspect(Revision r,String target){
         URI uri=UriComponentsBuilder.fromUriString(base+"/files/.by.did/"+r.did())
             .queryParam("getFullInfo","True").queryParam("fields","docInfo.dID,docInfo.dDocName,docInfo.xStorageRule,docInfo.dStatus,docInfo.dIsCheckedOut,objectStorageInfo.*")
@@ -119,7 +122,7 @@ public class OracleWccGateway implements WccGateway {
         JsonNode root=get(uri), doc=root.path("docInfo");
         long did=number(doc,"dID");String name=required(doc,"dDocName"),rule=required(doc,"xStorageRule");
         if(did!=r.did()||!name.equals(r.contentId()))throw bad("Revision identity changed");
-        if(!required(doc,"dStatus").equalsIgnoreCase("RELEASED")||!doc.hasNonNull("dIsCheckedOut")||doc.path("dIsCheckedOut").asBoolean(true))
+        if(!required(doc,"dStatus").equalsIgnoreCase("RELEASED")||!doc.hasNonNull("dIsCheckedOut")||!isNotCheckedOut(doc))
             throw bad("Revision is not released or is checked out");
         boolean verified=false;
         if(target.equals(rule)){

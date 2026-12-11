@@ -1,16 +1,12 @@
-# Roadmap and acceptance gates
+# Delivery status and release gates
 
-## Phase 1: Foundation
-Run backend integration tests and Angular build. Verify Oracle schema in a disposable development schema. Create a draft date range and confirm it persists after restart. No WCC calls.
+## Implemented in source
+Foundation, Oracle scripts, local demo, WCC discovery/migration client, date-range manifest, bounded persistent JDBC execution, status tracking, read-only reconciliation, job event history, automatic pre-write retries, dashboard and CSV export. Tests included.
 
-## Phase 2: WCC discovery and single-revision POC
-Confirm installed WCC version/patch, authentication, search pagination, date field/time zone, source/target rules and revision discovery with actual non-production responses. Create an immutable manifest keyed by environment and dID; include all eligible revisions, source rule, file size and expected renditions. Dry run is read-only. Confirm documented PUT migration request and GET verification against a single non-production revision; reconcile ambiguous outcomes before retry.
+## Verification required
+Build backend and frontend; run test suite; exercise demo workflow; execute Oracle DDL on a disposable dedicated schema; verify SQL compatibility with installed Oracle version; test REST contract against non-production WCC. Compare reported size and bucket against independent content retrieval and verify all expected renditions. Confirm search counts and historical revision coverage.
 
-## Phase 3: Durable engine
-Separate job and revision state machines; persistent leases and uniqueness across jobs, bounded worker pool, checkpoints, pause/resume, retry classification, exponential backoff and circuit breaker. No retry of uncertain writes without reconciliation. Do not hold DB transactions across WCC network calls. Verify target rule and rendition accessibility before SUCCESS. Record sanitized per-attempt errors and audit events. No direct WCC repository writes or physical file deletion.
+## Remaining enterprise features
+Independent source/destination checksums and all-rendition validation, approved enterprise SSO/RBAC and named audit attribution, OAuth token lifecycle, scheduled windows and email notification, comprehensive reports and Excel workbook export, true unique repository-wide progress/reclaimed capacity, scalable checkpointed discovery and multi-instance execution. The current design uses a single instance and capped pilot jobs. Benchmark against Oracle's supported migration tool; obtain production approval and tested recovery runbook before full migration.
 
-## Phase 4: Dashboard and controls
-Date-range preview, job history, drilldown, failed item search, safe retry, progress/throughput/ETA, exports. Distinguish unique content IDs, revisions, attempts, skipped records, failed records and verified logical bytes; not actual reclaimed filesystem space.
-
-## Phase 5: Production readiness
-SSO/RBAC, approved secrets management, TLS, network isolation, immutable audit, backup/recovery, load testing, incremental non-production and production pilots, reconciliation and operational sign-off. Benchmark Oracle-native migration tool. Confirm enterprise authorization before hosting any company-specific implementation in an external repository.
+Do not mark production-ready on source code completion alone.

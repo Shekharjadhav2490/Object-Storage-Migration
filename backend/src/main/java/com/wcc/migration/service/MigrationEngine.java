@@ -17,6 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
+@org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization
 public class MigrationEngine {
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
@@ -110,6 +111,11 @@ public class MigrationEngine {
                 if(!gateway.demo()&&!settings.live())throw conflict("Real WCC writes disabled; discovery only");
                 if(!settings.allowed(j.source(),j.target()))throw conflict("Storage rules not allowlisted");
                 if(count("SELECT COUNT(*) FROM MIG_CONTENT WHERE JOB_ID=?",id)>settings.maxRevisions())throw conflict("Job exceeds configured safety limit");
+                if(count("""
+                    SELECT COUNT(*) FROM MIG_CONTENT C JOIN MIG_CONTENT P ON C.DID=P.DID AND C.JOB_ID<>P.JOB_ID
+                    WHERE C.JOB_ID=? AND C.STATUS IN ('PENDING','RETRY_PENDING')
+                    AND P.STATUS IN ('RECONCILE_REQUIRED','VALIDATION_FAILED','IN_PROGRESS','VERIFYING')
+                    """,id)>0)throw conflict("An overlapping job has unresolved outcomes for these revisions; reconcile it first");
                 consecutiveTransient=0;tx.executeWithoutResult(s->{status(id,"RUNNING");event(id,"RUNNING","Operator started or resumed");});
             }
             case "pause" -> {
@@ -220,7 +226,8 @@ public class MigrationEngine {
         }
     }
     public synchronized void reconcile(String jobId,long itemId){
-        idle();job(jobId);noOther(jobId);
+        idle();JobRow j=job(jobId);noOther(jobId);
+        if(Set.of("RUNNING","DISCOVERING").contains(j.status()))throw conflict("Pause running work before reconciliation");
         var w=tx.execute(s->{
             var rows=db.query(WORK_SQL+" WHERE C.ID=? AND C.JOB_ID=? AND C.STATUS IN ('RECONCILE_REQUIRED','VALIDATION_FAILED')",this::work,itemId,jobId);
             if(rows.isEmpty())throw conflict("Item is not awaiting reconciliation");
@@ -229,6 +236,9 @@ public class MigrationEngine {
             db.update("INSERT INTO MIG_ATTEMPT(MIG_CONTENT_ID,ATTEMPT_NO,STARTED_AT) VALUES(?,?,?)",item.id(),item.attempt(),now());
             event(jobId,"RECONCILE","Read-only reconciliation of revision entry "+itemId);return item;
         });
-        submit(()->run(w,true));
+        submit(()->{run(w,true);
+            if("COMPLETED_WITH_ERRORS".equals(job(jobId).status()) && count("SELECT COUNT(*) FROM MIG_CONTENT WHERE JOB_ID=? AND STATUS IN ('FAILED','VALIDATION_FAILED','RECONCILE_REQUIRED','PENDING','RETRY_PENDING','IN_PROGRESS','VERIFYING')",jobId)==0)
+                tx.executeWithoutResult(s->{status(jobId,"COMPLETED");event(jobId,"RECONCILED","All unresolved items verified");});
+        });
     }
 }

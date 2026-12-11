@@ -1,55 +1,59 @@
-# Object Storage Migration Manager
+# WCC Object Storage Migration Manager
 
-Phase 1 foundation for a controlled Oracle WebCenter Content (WCC) file-system to OCI Object Storage migration.
+Java 21 / Spring Boot, Angular 20, Oracle JDBC utility for date-based WebCenter Content migration to OCI Object Storage. Intended for controlled pilot testing, not yet approved for production.
 
-## Implemented
-- Java 21 / Spring Boot REST API with persistent migration job drafts and dashboard counts.
-- Angular dashboard, date-range job creation and recent job history.
-- Oracle schema and Oracle JDBC profile; H2 file database for local-only development.
-- Input validation, repeatable integration tests and a local-only server binding.
+## Features
+- Date-range draft, read-only content discovery and manifest review.
+- Revision-level migration through Oracle WCC REST v1.1; preflight source/identity checks and target metadata verification.
+- Durable job/revision/attempt/event records; bounded worker pool, pause/resume/cancel, pre-write retry, circuit pause, read-only reconciliation of uncertain writes.
+- Dashboard refresh, job drill-down, statuses and errors, attempts, job events, paginated CSV export.
+- Default isolated local simulation; WCC discovery and writes disabled unless separately configured.
 
-## Safety boundary
-This phase **does not call WCC or migrate documents**. A created job is DRAFT and its selected dates are not yet used to discover documents. Live execution, WCC discovery, revision validation, retries, worker leases, authorization and audit controls are required before production use. Never expose this unauthenticated development server to a network. No credentials, real content IDs or customer endpoints belong in Git.
+## Run locally (Windows Git Bash)
+Prerequisites: Java 21, Maven 3.9+, Node 22.12+ and npm. No Docker required.
 
-## Local quick start (Windows Git Bash)
-Prerequisites: JDK 21, Maven 3.9+, Node.js 22.12+ (Node 22 LTS recommended), npm.
-
-Terminal 1:
+Terminal 1 from the repository root:
 ```bash
 cd backend
 mvn clean test
 mvn spring-boot:run
 ```
 
-Terminal 2 (from repo root):
+Terminal 2:
 ```bash
 cd frontend
 npm install
+npm run build
 npm start
 ```
-Open http://localhost:4200. Backend: http://localhost:8080/api/v1/health.
-The default H2 database persists under backend/data (ignored by Git). The frontend dev proxy forwards /api requests.
+Open http://localhost:4200. Health: http://localhost:8080/api/v1/health.
 
-## Oracle database (development only)
-Have a DBA provision a dedicated utility schema, separate from WCC. Run database/001_schema.sql once as that schema owner. The script is also the local H2 initialization script; Oracle SQL initialization is disabled to prevent accidental schema changes.
+### Demo walkthrough
+Create a draft (e.g. 2020-01-01 through 2020-01-03, source FS_DEMO, target OCI_DEMO). Select it, Discover / dry run, inspect entries, Start. There are three simulated revisions per date; the second revision per date generates one transient read failure, retried after 30 seconds. Use Pause / Resume, filter statuses, inspect attempts, and export current page. No WCC calls in demo. Simulated external rule state is in-memory and resets on application restart; utility job history persists. All demo outcomes are simulated.
 
-```bash
-export SPRING_PROFILES_ACTIVE=oracle
-export MIG_DB_URL='jdbc:oracle:thin:@//localhost:1521/FREEPDB1'
-export MIG_DB_USER='WCC_MIGRATION'
-read -rsp 'Database password: ' MIG_DB_PASSWORD; echo
-export MIG_DB_PASSWORD
-cd backend
-mvn spring-boot:run
-```
-Use an approved TLS/wallet configuration where required. Keep credentials local.
+The default H2 file is backend/data/migration-demo. Phase 1 used backend/data/migration; it is not automatically copied to avoid mixing demo data with older records.
+
+## Oracle development/pilot schema
+Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Run database/001_schema.sql and database/002_runtime.sql exactly once, in sequence, as the utility schema owner. If 001 was already applied, run only 002. Never run them in the WCC schema.
+
+For real read-only discovery, configure the variables in documentation/WCC_SETUP.md and start using the oracle profile. Use a separate schema per WCC environment; never share a demo and real schema. WCC mode requires HTTPS, an approved query template, allowlisted rules/buckets and local operator key. Real writes remain disabled unless MIG_LIVE_WRITE=true is explicitly set before startup. Keep the backend and frontend bound to loopback. This is not an enterprise SSO/RBAC implementation.
 
 ## API
-- GET /api/v1/health
-- GET /api/v1/dashboard
-- GET /api/v1/jobs (100 latest)
-- POST /api/v1/jobs (creates a DRAFT; never executes WCC)
+- GET /api/v1/health, /dashboard, /settings, /jobs
+- POST /api/v1/jobs (create DRAFT)
+- POST /api/v1/jobs/{id}/discover (read-only)
+- POST /api/v1/jobs/{id}/actions/{start|pause|resume|cancel|retry}
+- GET /api/v1/jobs/{id}/summary, /items, /events
+- GET /api/v1/jobs/{id}/items/{itemId}/attempts
+- POST /api/v1/jobs/{id}/items/{itemId}/reconcile (read-only)
+- GET /api/v1/jobs/{id}/report.csv?status=&offset=0&limit=1000 (paginated CSV)
 
-Oracle integration documentation: https://docs.oracle.com/en/cloud/paas/webcenter-content/wc-objectstorage-integration/index.html
+## Safety and limitations
+A pilot ceiling of 1,000 revisions per job by default (configurable to 10,000) and one worker by default (up to eight) are deliberate. This is a single-instance JDBC worker implementation, not the earlier proposed Spring Batch implementation. Do not run multiple instances against one schema; persistent ownership prevents accidental concurrent startup. A hard crash retains ownership until manual offline recovery. No WCC repository writes, physical file deletion or direct OCI uploads.
 
-See documentation/ROADMAP.md for acceptance criteria and next stages.
+WCC search scope is original document creation date, then eligible released non-checked-out revisions with the selected source rule. Search results depend on the WCC index and service account. Unindexed/non-released records and revisions not represented by search results are not covered. Search query format, date semantics, pagination and historical revision coverage need validation against actual WCC.
+
+SUCCESS in WCC mode means the target storage rule and expected primary object metadata (allowed bucket, online storage tier, primary size) were reported by WCC. It is not an independent checksum/download check or verification of every expected rendition. Do not treat logical bytes as reclaimed source space. Dashboard totals are job-revision entries and can include overlapping manifests. A timeout after a possible write is never automatically retried; it enters reconciliation. No raw remote response body or credentials are retained.
+
+See documentation/WCC_SETUP.md and documentation/ROADMAP.md for remaining gates, recovery instructions and pilot acceptance criteria.
+Oracle documentation: https://docs.oracle.com/en/cloud/paas/webcenter-content/wc-objectstorage-integration/index.html
