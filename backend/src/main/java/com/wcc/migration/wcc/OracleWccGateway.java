@@ -52,6 +52,10 @@ public class OracleWccGateway implements WccGateway {
             if(!bearer.isBlank())h.setBearerAuth(bearer);else h.setBasicAuth(user,password);
         }).build();
     }
+    public void testConnection(){
+        var root=get(UriComponentsBuilder.fromUriString(base+"/files/search/items").queryParam("limit",1).queryParam("fields","dDocName").build().encode().toUri());
+        items(root);
+    }
     private URI url(String path){return URI.create(base+path);}
     private JsonNode get(URI url){
         try{

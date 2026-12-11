@@ -34,7 +34,9 @@ interface JobEvent {type:string;detail:string;createdAt:string;}
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
 export class AppComponent implements OnInit,OnDestroy {
   readonly environments=['DEV','TEST','UAT','PROD'];
-  environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number;tierRules:Record<string,string>;locked:boolean}|null=null;
+  environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number;tierRules:Record<string,string>;locked:boolean;adminWorkflow:boolean}|null=null;
+  connectionResult='';connectionTesting=false;
+  testWcc(){if(this.session?.role!=='ADMIN'||this.connectionTesting)return;this.connectionTesting=true;this.connectionResult='';this.http.post<{status:string;environment:string;elapsedMillis:number}>(this.api('/api/v1/environment/test'),{},this.options()).subscribe({next:r=>{this.connectionTesting=false;this.connectionResult=r.environment+' · '+r.status+' · '+r.elapsedMillis+' ms';},error:e=>{this.connectionTesting=false;this.connectionResult='Connection test failed: '+this.errorText(e);}});}
   selectedTier="";
   chooseTier(){this.form.targetRule=this.environmentInfo?.tierRules[this.selectedTier]??"";}
   get remainingCount(){const s=this.summary?.states??{};return ["PENDING","RETRY_PENDING","IN_PROGRESS","VERIFYING"].reduce((n,k)=>n+(s[k]??0),0);}

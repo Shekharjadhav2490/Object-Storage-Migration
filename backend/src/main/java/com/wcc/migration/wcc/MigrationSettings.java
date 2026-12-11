@@ -13,6 +13,7 @@ public class MigrationSettings {
     private final Environment env;
     public MigrationSettings(Environment env){this.env=env;}
     public String environment(){String name=env.getProperty("mig.environment","DEV");if(!Set.of("DEV","TEST","UAT","PROD").contains(name))throw new IllegalArgumentException("Invalid MIG_ENVIRONMENT");return name;}
+    public boolean adminWorkflow(){return env.getProperty("mig.admin-workflow",Boolean.class,false);}
     public String endpointIdentity(){return real()?env.getProperty("mig.wcc-url",""):"demo";}
     public String mode(){return env.getProperty("mig.mode","demo");}
     public boolean real(){return "wcc".equals(mode());}
