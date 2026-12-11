@@ -15,7 +15,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/v1")
 public class MigrationController {
     private final JobService jobs;
-    public MigrationController(JobService jobs) { this.jobs = jobs; }
+    private final com.wcc.migration.wcc.MigrationSettings settings;
+    public MigrationController(JobService jobs, com.wcc.migration.wcc.MigrationSettings settings) { this.jobs = jobs; this.settings=settings; }
 
     public record CreateJob(
         @NotBlank @Size(max=200) String name,
@@ -32,7 +33,7 @@ public class MigrationController {
     @GetMapping("/health")
     public Map<String,Object> health() {
         jobs.checkDatabase();
-        return Map.of("status","UP","database","UP","liveMigrationEnabled",false);
+        return Map.of("status","UP","database","UP","liveMigrationEnabled",settings.live(),"mode",settings.mode());
     }
     @GetMapping("/dashboard")
     public Dashboard dashboard() { return jobs.dashboard(); }
@@ -43,6 +44,10 @@ public class MigrationController {
     @PostMapping("/jobs")
     @ResponseStatus(HttpStatus.CREATED)
     public Job create(@Valid @RequestBody CreateJob request) {
+        if (request.fromDate().getYear()<1900 || request.toDate().getYear()>2100)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Dates must be between 1900 and 2100");
+        if(!settings.allowed(request.sourceRule().strip(),request.targetRule().strip()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Storage rules are not allowlisted");
         if (request.fromDate().isAfter(request.toDate()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"From date must not be after to date");
         if (request.sourceRule().strip().equalsIgnoreCase(request.targetRule().strip()))

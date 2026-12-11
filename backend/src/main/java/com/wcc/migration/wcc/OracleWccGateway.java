@@ -1,0 +1,155 @@
+package com.wcc.migration.wcc;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Consumer;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
+
+public class OracleWccGateway implements WccGateway {
+    private final RestClient client;
+    private final ObjectMapper json;
+    private final String base, queryTemplate;
+    private final Set<String> buckets;
+    private final int maxPages;
+    public OracleWccGateway(String base,String bearer,String user,String password,String queryTemplate,
+                            Set<String> buckets,int maxPages,ObjectMapper json) {
+        URI uri=URI.create(base);
+        if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null ||
+            uri.getQuery()!=null || uri.getFragment()!=null || !uri.getPath().replaceAll("/+$","").endsWith("/documents/wcc/api/v1.1"))
+            throw new IllegalArgumentException("WCC HTTPS REST base URL required");
+        if(queryTemplate.isBlank() || !queryTemplate.contains("{from}") || !queryTemplate.contains("{toExclusive}"))
+            throw new IllegalArgumentException("Approved WCC original-creation-date query template required");
+        if(buckets.isEmpty() || (bearer.isBlank() && (user.isBlank() || password.isBlank())))
+            throw new IllegalArgumentException("WCC authentication and allowed buckets required");
+        this.base=base.replaceAll("/+$",""); this.queryTemplate=queryTemplate; this.buckets=buckets;
+        this.json=json; this.maxPages=maxPages;
+        var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
+            .followRedirects(HttpClient.Redirect.NEVER).build());
+        factory.setReadTimeout(Duration.ofMinutes(5));
+        client=RestClient.builder().requestFactory(factory).defaultHeaders(h->{
+            h.setAccept(java.util.List.of(MediaType.APPLICATION_JSON));
+            if(!bearer.isBlank())h.setBearerAuth(bearer);else h.setBasicAuth(user,password);
+        }).build();
+    }
+    private URI url(String path){return URI.create(base+path);}
+    private JsonNode get(URI url){
+        try{
+            var response=client.get().uri(url).retrieve().toEntity(JsonNode.class);
+            if(!response.getStatusCode().is2xxSuccessful() || response.getBody()==null)throw bad("Unexpected GET response");
+            return response.getBody();
+        }catch(RestClientResponseException e){throw http(e);}
+        catch(RestClientException e){throw new WccFailure(null,"WCC_TRANSPORT","WCC read connection, timeout or response parsing failure",true);}
+    }
+    private WccFailure http(RestClientResponseException e){
+        int s=e.getStatusCode().value();
+        return new WccFailure(s,"WCC_HTTP_"+s,"WCC returned HTTP "+s+" ("+e.getStatusText().replaceAll("[^A-Za-z0-9 -]","")+")",s==429||s>=500);
+    }
+    private WccFailure bad(String message){return new WccFailure(null,"WCC_CONTRACT",message,false);}
+    private String required(JsonNode node,String key){
+        String value=node.path(key).asText("");
+        if(value.isBlank())throw bad("Missing WCC field: "+key);
+        return value;
+    }
+    private long number(JsonNode node,String key){
+        try{long n=Long.parseLong(required(node,key));if(n<0)throw new NumberFormatException();return n;}
+        catch(NumberFormatException e){throw bad("Invalid WCC numeric field: "+key);}
+    }
+    private LocalDate date(JsonNode node,String key){
+        try{return LocalDate.parse(required(node,key).substring(0,10));}
+        catch(RuntimeException e){throw bad("Invalid WCC date field: "+key);}
+    }
+    private JsonNode items(JsonNode root){
+        JsonNode items=root.path("items");
+        if(!items.isArray())throw bad("Missing WCC items array");
+        if(root.has("count") && root.path("count").asInt(-1)!=items.size())throw bad("WCC item count mismatch");
+        return items;
+    }
+    @Override public void discover(LocalDate from,LocalDate to,String source,Consumer<Revision> consumer){
+        String query=queryTemplate.replace("{from}",from.toString()).replace("{toExclusive}",to.plusDays(1).toString());
+        int offset=0;
+        Set<String> seen=new HashSet<>();
+        for(int page=0;page<maxPages;page++){
+            URI uri=UriComponentsBuilder.fromUriString(base+"/files/search/items")
+                .queryParam("q","{q}").queryParam("fields","dDocName,dDocCreatedDate")
+                .queryParam("orderBy","dDocName:Asc").queryParam("limit",100).queryParam("offset",offset)
+                .encode().buildAndExpand(query).toUri();
+            JsonNode root=get(uri), rows=items(root);
+            if(!root.has("hasMore"))throw bad("WCC search has no pagination indicator");
+            String moreText=root.path("hasMore").asText();
+            if(!moreText.equalsIgnoreCase("true")&&!moreText.equalsIgnoreCase("false"))throw bad("Invalid WCC pagination indicator");
+            boolean more=Boolean.parseBoolean(moreText);
+            if(root.has("offset")&&root.path("offset").asInt(-1)!=offset)throw bad("WCC search offset mismatch");
+            if(rows.isEmpty()&&more)throw bad("WCC returned an empty non-final page");
+            for(JsonNode row:rows){
+                String name=required(row,"dDocName");
+                if(!seen.add(name))throw bad("Repeated search content ID; result set changed or pagination failed");
+                LocalDate created=date(row,"dDocCreatedDate");
+                if(created.isBefore(from)||created.isAfter(to))throw bad("Search returned content outside approved date range");
+                URI versions=UriComponentsBuilder.fromUriString(base).pathSegment("files",name,"versions").build().encode().toUri();
+                for(JsonNode v:items(get(versions))){
+                    if(!source.equals(required(v,"xStorageRule")))continue;
+                    String status=required(v,"dStatus");
+                    if(!status.equalsIgnoreCase("RELEASED"))continue;
+                    if(v.path("dIsCheckedOut").asBoolean(false))continue;
+                    consumer.accept(new Revision(number(v,"dID"),required(v,"dDocName"),required(v,"dRevLabel"),
+                        date(v,"dInDate"),source,number(v,"dFileSize")));
+                }
+            }
+            if(!more)return;
+            offset=Math.addExact(offset,rows.size());
+        }
+        throw bad("Search page safety limit reached; narrow the date range");
+    }
+    @Override public Inspection inspect(Revision r,String target){
+        URI uri=UriComponentsBuilder.fromUriString(base+"/files/.by.did/"+r.did())
+            .queryParam("getFullInfo","True").queryParam("fields","docInfo.dID,docInfo.dDocName,docInfo.xStorageRule,docInfo.dStatus,docInfo.dIsCheckedOut,objectStorageInfo.*")
+            .build().encode().toUri();
+        JsonNode root=get(uri), doc=root.path("docInfo");
+        long did=number(doc,"dID");String name=required(doc,"dDocName"),rule=required(doc,"xStorageRule");
+        if(did!=r.did()||!name.equals(r.contentId()))throw bad("Revision identity changed");
+        if(!required(doc,"dStatus").equalsIgnoreCase("RELEASED")||!doc.hasNonNull("dIsCheckedOut")||doc.path("dIsCheckedOut").asBoolean(true))
+            throw bad("Revision is not released or is checked out");
+        boolean verified=false;
+        if(target.equals(rule)){
+            JsonNode objects=root.path("objectStorageInfo");
+            if(objects.isArray()){
+                boolean allValid=true,primary=false;
+                for(JsonNode o:objects){
+                    String tier=o.path("storageTier").asText("");
+                    boolean valid=buckets.contains(o.path("bucketName").asText(""))&&!o.path("objectName").asText("").isBlank()
+                        &&(tier.equals("Standard")||tier.equals("InfrequentAccess"));
+                    long size=-1;try{size=Long.parseLong(o.path("size").asText(""));}catch(NumberFormatException ignored){}
+                    allValid&=valid&&size>=0;
+                    if(o.path("renditionId").asText().equalsIgnoreCase("primaryFile"))primary=valid&&size==r.bytes();
+                }
+                verified=allValid&&primary;
+            }
+        }
+        return new Inspection(did,name,rule,verified);
+    }
+    @Override public int migrate(Revision r,String target){
+        try{
+            var form=new LinkedMultiValueMap<String,Object>();
+            form.add("metadataValues",json.writeValueAsString(java.util.Map.of("xStorageRule",target)));
+            var response=client.put().uri(url("/files/.by.did/"+r.did())).contentType(MediaType.MULTIPART_FORM_DATA)
+                .body(form).retrieve().toBodilessEntity();
+            int status=response.getStatusCode().value();
+            if(status!=204)throw new WccFailure(status,"WCC_UNEXPECTED_WRITE","Unexpected migration response; reconcile before retry",false);
+            return status;
+        }catch(RestClientResponseException e){throw http(e);}
+        catch(com.fasterxml.jackson.core.JsonProcessingException e){throw bad("Cannot serialize migration request");}
+        catch(RestClientException e){throw new WccFailure(null,"WCC_WRITE_TRANSPORT","Migration response unknown; reconcile before retry",false);}
+    }
+}

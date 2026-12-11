@@ -16,7 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class JobService {
     private final JdbcTemplate db;
-    public JobService(JdbcTemplate db) { this.db = db; }
+    private final com.wcc.migration.wcc.MigrationSettings settings;
+    public JobService(JdbcTemplate db, com.wcc.migration.wcc.MigrationSettings settings) { this.db = db; this.settings=settings; }
 
     public void checkDatabase() { db.queryForObject("SELECT 1 FROM DUAL", Integer.class); }
 
@@ -52,7 +53,7 @@ public class JobService {
                 long total=rs.getLong("TOTAL"), migrated=rs.getLong("MIGRATED"), failed=rs.getLong("FAILED"),
                     pending=rs.getLong("PENDING"), active=rs.getLong("ACTIVE_COUNT");
                 return new Dashboard(jobCounts[0],jobCounts[1],total,migrated,failed,pending,active,
-                    total-migrated-failed-pending-active,rs.getLong("VERIFIED_BYTES"),false);
+                    total-migrated-failed-pending-active,rs.getLong("VERIFIED_BYTES"),settings.live());
             });
     }
 }
