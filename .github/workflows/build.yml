@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, 'feature/**']
   pull_request:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -19,7 +20,7 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: backend/pom.xml
-      - run: mvn -B clean verify
+      - run: mvn -B -U -Dmaven.wagon.http.retryHandler.count=3 clean verify
   frontend:
     runs-on: ubuntu-latest
     defaults:

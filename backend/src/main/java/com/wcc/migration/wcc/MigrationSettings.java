@@ -18,6 +18,16 @@ public class MigrationSettings {
     public int maxRevisions(){return Math.clamp(env.getProperty("mig.max-revisions",Integer.class,1000),1,10000);}
     public int workers(){return Math.clamp(env.getProperty("mig.workers",Integer.class,1),1,8);}
     public int retrySeconds(){return Math.clamp(env.getProperty("mig.retry-seconds",Integer.class,30),1,3600);}
+    public long maxChecksumBytes(){return Math.clamp(env.getProperty("mig.max-checksum-bytes",Long.class,100_000_000L),1L,2_000_000_000L);}
+    public String windowStart(){return env.getProperty("mig.window-start-utc","");}
+    public String windowEnd(){return env.getProperty("mig.window-end-utc","");}
+    public boolean windowOpen(){return windowOpenAt(java.time.LocalTime.now(java.time.ZoneOffset.UTC));}
+    public boolean windowOpenAt(java.time.LocalTime time){
+        if(windowStart().isBlank()&&windowEnd().isBlank())return true;
+        var start=java.time.LocalTime.parse(windowStart());var end=java.time.LocalTime.parse(windowEnd());
+        if(start.equals(end))throw new IllegalArgumentException("Migration window start and end must differ");
+        return start.isBefore(end)?!time.isBefore(start)&&time.isBefore(end):!time.isBefore(start)||time.isBefore(end);
+    }
     public String operatorKey(){return env.getProperty("mig.operator-key","");}
     private Set<String> set(String key){
         return Arrays.stream(env.getProperty(key,"").split(",")).map(String::strip).filter(s->!s.isBlank()).collect(Collectors.toUnmodifiableSet());
@@ -26,6 +36,7 @@ public class MigrationSettings {
         return !real()||(set("mig.source-rules").contains(source)&&set("mig.target-rules").contains(target));
     }
     @Bean public WccGateway gateway(ObjectMapper json){
+        windowOpen(); // Validate both times at startup, even in demo mode.
         if(!real()){
             if(!"demo".equals(mode()))throw new IllegalArgumentException("MIG_MODE must be demo or wcc");
             return new DemoGateway();

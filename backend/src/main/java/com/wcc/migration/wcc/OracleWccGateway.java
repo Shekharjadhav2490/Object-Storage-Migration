@@ -142,6 +142,36 @@ public class OracleWccGateway implements WccGateway {
         }
         return new Inspection(did,name,rule,verified);
     }
+    @Override public Digest primaryDigest(Revision r,long maxBytes){
+        if(r.bytes()>maxBytes)throw new WccFailure(null,"CHECKSUM_SIZE_LIMIT","Primary exceeds pilot checksum size limit",false);
+        try{
+            return client.get().uri(url("/files/.by.did/"+r.did()+"/data"))
+                .accept(MediaType.APPLICATION_OCTET_STREAM).header("Accept-Encoding","identity")
+                .exchange((request,response)->{
+                    int status=response.getStatusCode().value();
+                    if(status!=200)throw new WccFailure(status,"CHECKSUM_READ_HTTP","Primary download HTTP "+status,status==429||status>=500);
+                    var type=response.getHeaders().getContentType();
+                    if(type==null||!MediaType.APPLICATION_OCTET_STREAM.isCompatibleWith(type))
+                        throw bad("Unexpected primary download media type; verify WCC contract");
+                    String encoding=response.getHeaders().getFirst("Content-Encoding");
+                    if(encoding!=null&&!encoding.equalsIgnoreCase("identity"))throw bad("Unexpected encoded download");
+                    java.security.MessageDigest md;
+                    try{md=java.security.MessageDigest.getInstance("SHA-256");}
+                    catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+                    long bytes=0;
+                    try(var stream=response.getBody()){
+                        byte[] block=new byte[65536];int n;
+                        while((n=stream.read(block))!=-1){
+                            bytes=Math.addExact(bytes,n);
+                            if(bytes>maxBytes||bytes>r.bytes())throw bad("Primary stream exceeds expected size or limit");
+                            md.update(block,0,n);
+                        }
+                    }
+                    if(bytes!=r.bytes())throw bad("Primary stream size does not match discovery");
+                    return new Digest(java.util.HexFormat.of().formatHex(md.digest()),bytes);
+                });
+        }catch(RestClientException e){throw new WccFailure(null,"CHECKSUM_READ_TRANSPORT","Primary download failed",true);}
+    }
     @Override public int migrate(Revision r,String target){
         try{
             var form=new LinkedMultiValueMap<String,Object>();

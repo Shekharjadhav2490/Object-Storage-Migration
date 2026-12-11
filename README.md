@@ -34,7 +34,7 @@ Create a draft (e.g. 2020-01-01 through 2020-01-03, source FS_DEMO, target OCI_D
 The default H2 file is backend/data/migration-demo. Phase 1 used backend/data/migration; it is not automatically copied to avoid mixing demo data with older records.
 
 ## Oracle development/pilot schema
-Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Run database/001_schema.sql and database/002_runtime.sql exactly once, in sequence, as the utility schema owner. If 001 was already applied, run only 002. Never run them in the WCC schema.
+Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Run database/001_schema.sql and database/002_runtime.sql and database/003_integrity.sql exactly once, in sequence, as the utility schema owner. If earlier scripts were applied, apply only the remaining numbered scripts. Never run them in the WCC schema.
 
 For real read-only discovery, configure the variables in documentation/WCC_SETUP.md and start using the oracle profile. Use a separate schema per WCC environment; never share a demo and real schema. WCC mode requires HTTPS, an approved query template, allowlisted rules/buckets and local operator key. Real writes remain disabled unless MIG_LIVE_WRITE=true is explicitly set before startup. Keep the backend and frontend bound to loopback. This is not an enterprise SSO/RBAC implementation.
 
@@ -49,11 +49,12 @@ For real read-only discovery, configure the variables in documentation/WCC_SETUP
 - GET /api/v1/jobs/{id}/report.csv?status=&offset=0&limit=1000 (paginated CSV)
 
 ## Safety and limitations
+A configurable UTC daily write window (`MIG_WINDOW_START_UTC`, `MIG_WINDOW_END_UTC`) allows automatic dispatch only inside the window; in-flight requests settle. Primary checksum streams are capped at 100 MB per revision by default (`MIG_MAX_CHECKSUM_BYTES`); larger files fail before writes until an approved higher limit is configured. No downloaded files are persisted.
 A pilot ceiling of 1,000 revisions per job by default (configurable to 10,000) and one worker by default (up to eight) are deliberate. This is a single-instance JDBC worker implementation, not the earlier proposed Spring Batch implementation. Do not run multiple instances against one schema; persistent ownership prevents accidental concurrent startup. A hard crash retains ownership until manual offline recovery. No WCC repository writes, physical file deletion or direct OCI uploads.
 
 WCC search scope is original document creation date, then eligible released non-checked-out revisions with the selected source rule. Search results depend on the WCC index and service account. Unindexed/non-released records and revisions not represented by search results are not covered. Search query format, date semantics, pagination and historical revision coverage need validation against actual WCC.
 
-SUCCESS in WCC mode means the target storage rule and expected primary object metadata (allowed bucket, online storage tier, primary size) were reported by WCC. It is not an independent checksum/download check or verification of every expected rendition. Do not treat logical bytes as reclaimed source space. Dashboard totals are job-revision entries and can include overlapping manifests. A timeout after a possible write is never automatically retried; it enters reconciliation. No raw remote response body or credentials are retained.
+SUCCESS in WCC mode means the target storage rule and expected primary object metadata (allowed bucket, online storage tier, primary size) were reported by WCC. New SUCCESS results also require a matching pre/post primary SHA-256 from streamed WCC revision downloads. Older successes have no baseline. This is not independent direct OCI retrieval or verification of every expected rendition. Do not treat logical bytes as reclaimed source space. Dashboard totals are job-revision entries and can include overlapping manifests. A timeout after a possible write is never automatically retried; it enters reconciliation. No raw remote response body or credentials are retained.
 
 See documentation/WCC_SETUP.md and documentation/ROADMAP.md for remaining gates, recovery instructions and pilot acceptance criteria.
 Oracle documentation: https://docs.oracle.com/en/cloud/paas/webcenter-content/wc-objectstorage-integration/index.html

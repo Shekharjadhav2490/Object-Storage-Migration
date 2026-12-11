@@ -4,7 +4,7 @@
 - WCC version/patch supports OCIObjectStorage and xStorageRule relocation. Confirm enabled component, configured OCI storage provider, source rules and destination rule.
 - Approved service account can read required content and storage metadata; bucket/object details may require administrative privileges. Restrict the account as much as feasible.
 - Approved TLS truststore; never disable verification.
-- Dedicated utility Oracle schema for exactly one WCC instance/environment. Apply both database scripts once.
+- Dedicated utility Oracle schema for exactly one WCC instance/environment. Apply all three database scripts once.
 - Confirm approved original-content-date UQF search query using WCC REST search with a known small date range. Use literal placeholders {from} and {toExclusive} (ISO calendar dates substituted by the adapter). No default guessed query is supplied. Confirm the selected result date field dDocCreatedDate and UTC semantics for the deployed patch. Validate search completeness and versions with known historical documents.
 - Use allowed Standard/InfrequentAccess target buckets only. Archive retrieval and tier migration are outside this pilot.
 
@@ -26,6 +26,10 @@ read -rsp 'Local operator key (24+ random characters): ' MIG_OPERATOR_KEY; echo;
 export MIG_MAX_REVISIONS=10
 export MIG_WORKERS=1
 export MIG_RETRY_SECONDS=30
+# Optional UTC window; omit both for continuous operation.
+export MIG_WINDOW_START_UTC='22:00'
+export MIG_WINDOW_END_UTC='05:00'
+export MIG_MAX_CHECKSUM_BYTES=100000000
 cd backend
 mvn spring-boot:run
 ```
@@ -49,5 +53,8 @@ Do not clear it while a process is active. Restart in the same mode; interrupted
 
 Automatic retries are limited to transient read/preflight errors (up to three total attempts before operator action). A transient failure streak pauses dispatch. Record diagnostics include HTTP status, safe internal code and stage-level details; raw WCC response bodies are intentionally not logged. Consult restricted WCC server logs for complete Oracle diagnostics.
 
+## Primary integrity and window
+Before each new write, the adapter streams the primary revision from WCC, validates the size and persists SHA-256. After the storage change it compares a new stream with the saved baseline. A reconciliation without a baseline cannot become SUCCESS. No data is written to local disk. This adds approximately twice the primary logical volume in WCC-to-utility network traffic; benchmark the impact before scaling. The configured window is UTC and supports overnight ranges. New dispatch and writes are deferred outside it; an already-issued call may finish later. No schedule is configured by default. Earlier success rows are not retrospectively checksum-verified.
+
 ## Production blockers
-Actual WCC payloads, complete repository discovery, rendition and checksum integrity, token refresh, identity-based roles and audit, scheduling windows, approved notification channels, full-volume performance, rollback procedure, secure deployment and multi-instance scaling are unverified or not implemented. Do not run the 50 TB production migration until these gates are met. Compare against Oracle's native migration tool before committing to the API approach.
+Actual WCC payloads, complete repository discovery, non-primary rendition integrity and independent direct OCI checksums, token refresh, identity-based roles and audit, scheduling windows, approved notification channels, full-volume performance, rollback procedure, secure deployment and multi-instance scaling are unverified or not implemented. Do not run the 50 TB production migration until these gates are met. Compare against Oracle's native migration tool before committing to the API approach.

@@ -170,7 +170,7 @@ public class MigrationEngine {
         if(consecutiveTransient>=3){
             tx.executeWithoutResult(s->{status(id,"PAUSED");event(id,"CIRCUIT_PAUSED","Three consecutive transient failures; investigate connectivity");});return;
         }
-        while(active<settings.workers()){
+        while(settings.windowOpen() && active<settings.workers()){
             Work w=claim(id);if(w==null)break;
             submit(()->run(w,false));
         }
@@ -192,13 +192,35 @@ public class MigrationEngine {
         });
     }
     private synchronized void transientResult(boolean failure){if(failure)consecutiveTransient++;else consecutiveTransient=0;}
+    private String sourceHash(Work w){
+        return db.query("SELECT SOURCE_SHA256 FROM MIG_INTEGRITY WHERE MIG_CONTENT_ID=?",(r,n)->r.getString(1),w.id())
+            .stream().findFirst().orElse(null);
+    }
+    private void saveSource(Work w,WccGateway.Digest digest){
+        String previous=sourceHash(w);
+        if(previous!=null){
+            if(!previous.equals(digest.sha256()))throw new WccFailure(null,"SOURCE_CHECKSUM_CHANGED","Source primary changed since prior attempt; no write issued",false);
+            return;
+        }
+        db.update("INSERT INTO MIG_INTEGRITY(MIG_CONTENT_ID,SOURCE_SHA256,SOURCE_BYTES,SOURCE_READ_AT) VALUES(?,?,?,?)",
+            w.id(),digest.sha256(),digest.bytes(),now());
+    }
+    private boolean verifyDigest(Work w){
+        String expected=sourceHash(w);
+        if(expected==null)return false; // Existing target without a pre-write baseline cannot become SUCCESS.
+        var actual=gateway.primaryDigest(w.revision(),settings.maxChecksumBytes());
+        db.update("UPDATE MIG_INTEGRITY SET DEST_SHA256=?,DEST_BYTES=?,DEST_READ_AT=? WHERE MIG_CONTENT_ID=?",
+            actual.sha256(),actual.bytes(),now(),w.id());
+        return expected.equals(actual.sha256())&&actual.bytes()==w.revision().bytes();
+    }
     private void run(Work w,boolean reconcile){
         boolean mayHaveWritten=reconcile;Integer http=null;
         try{
             var before=gateway.inspect(w.revision(),w.target());
             if(w.target().equals(before.rule())){
-                String state=before.primaryVerified()?(reconcile?"SUCCESS":"SKIPPED"):"VALIDATION_FAILED";
-                finish(w,state,null,before.primaryVerified()?null:"VERIFY_INCOMPLETE",before.primaryVerified()?null:"Target rule present, expected primary metadata not verified");
+                boolean verified=before.primaryVerified()&&(!reconcile||verifyDigest(w));
+                String state=verified?(reconcile?"SUCCESS":"SKIPPED"):"VALIDATION_FAILED";
+                finish(w,state,null,verified?null:"VERIFY_INCOMPLETE",verified?null:"Target metadata or saved primary checksum did not verify");
                 transientResult(false);return;
             }
             if(reconcile){
@@ -209,13 +231,27 @@ public class MigrationEngine {
             }
             if(!settings.allowed(w.revision().rule(),w.target()))throw new WccFailure(null,"RULE_NOT_ALLOWED","Storage rules no longer allowlisted",false);
             if(!gateway.demo()&&!settings.live())throw new WccFailure(null,"WRITE_DISABLED","Live write is disabled",false);
+            saveSource(w,gateway.primaryDigest(w.revision(),settings.maxChecksumBytes()));
+            // Do not send a new write after the window closes during the source read.
+            if(!settings.windowOpen()){
+                finish(w,"PENDING",null,"WINDOW_CLOSED","Write deferred until the configured window opens");
+                return;
+            }
+            // Recheck source state after streaming the baseline.
+            var latest=gateway.inspect(w.revision(),w.target());
+            if(!w.revision().rule().equals(latest.rule())){
+                finish(w,"FAILED",null,"SOURCE_CHANGED","Source rule changed during baseline read; no write issued");return;
+            }
+            if(!settings.windowOpen()){
+                finish(w,"PENDING",null,"WINDOW_CLOSED","Write deferred until the configured window opens");return;
+            }
             mayHaveWritten=true; // Persisted IN_PROGRESS before sending the request.
             http=gateway.migrate(w.revision(),w.target());
             db.update("UPDATE MIG_CONTENT SET STATUS='VERIFYING' WHERE ID=?",w.id());
             var after=gateway.inspect(w.revision(),w.target());
-            if(w.target().equals(after.rule())&&after.primaryVerified())
+            if(w.target().equals(after.rule())&&after.primaryVerified()&&verifyDigest(w))
                 finish(w,"SUCCESS",http,null,null);
-            else finish(w,"VALIDATION_FAILED",http,"VERIFY_INCOMPLETE","Target rule or expected primary object metadata did not verify");
+            else finish(w,"VALIDATION_FAILED",http,"VERIFY_INCOMPLETE","Target rule, primary metadata or source/destination SHA-256 did not verify");
             transientResult(false);
         }catch(RuntimeException ex){
             WccFailure f=ex instanceof WccFailure wf?wf:null;

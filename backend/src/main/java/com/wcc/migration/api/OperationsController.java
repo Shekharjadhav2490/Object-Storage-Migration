@@ -21,7 +21,7 @@ public class OperationsController {
         this.engine=engine;this.db=db;this.settings=settings;
     }
     @GetMapping("/settings")
-    Map<String,Object> settings(){return Map.of("mode",settings.mode(),"liveMigrationEnabled",settings.live(),"workers",settings.workers(),"maxRevisions",settings.maxRevisions(),"retrySeconds",settings.retrySeconds());}
+    Map<String,Object> settings(){return Map.of("mode",settings.mode(),"liveMigrationEnabled",settings.live(),"workers",settings.workers(),"maxRevisions",settings.maxRevisions(),"retrySeconds",settings.retrySeconds(),"windowStartUtc",settings.windowStart(),"windowEndUtc",settings.windowEnd(),"windowOpen",settings.windowOpen(),"maxChecksumBytes",settings.maxChecksumBytes());}
     @PostMapping("/jobs/{id}/discover")
     @ResponseStatus(HttpStatus.ACCEPTED)
     void discover(@PathVariable String id){engine.discover(id);}
@@ -84,6 +84,18 @@ public class OperationsController {
             WHERE C.JOB_ID=? AND C.ID=? ORDER BY A.ATTEMPT_NO DESC FETCH FIRST 100 ROWS ONLY
             """,(r,n)->new Attempt(r.getInt("ATTEMPT_NO"),time(r,"STARTED_AT"),time(r,"ENDED_AT"),
             r.getObject("HTTP_STATUS",Integer.class),r.getString("ERROR_CODE"),r.getString("ERROR_MESSAGE")),id,item);
+    }
+    public record Integrity(String sourceSha256,String destinationSha256,long sourceBytes,Long destinationBytes,String sourceReadAt,String destinationReadAt,boolean match){}
+    @GetMapping("/jobs/{id}/items/{item}/integrity")
+    ResponseEntity<Integrity> integrity(@PathVariable String id,@PathVariable long item){
+        exists(id);
+        var rows=db.query("""
+            SELECT I.* FROM MIG_INTEGRITY I JOIN MIG_CONTENT C ON C.ID=I.MIG_CONTENT_ID
+            WHERE C.JOB_ID=? AND C.ID=?
+            """,(r,n)->new Integrity(r.getString("SOURCE_SHA256"),r.getString("DEST_SHA256"),r.getLong("SOURCE_BYTES"),
+            r.getObject("DEST_BYTES",Long.class),time(r,"SOURCE_READ_AT"),time(r,"DEST_READ_AT"),
+            r.getString("SOURCE_SHA256").equals(r.getString("DEST_SHA256"))&&r.getLong("SOURCE_BYTES")==r.getLong("DEST_BYTES")),id,item);
+        return rows.isEmpty()?ResponseEntity.noContent().build():ResponseEntity.ok(rows.getFirst());
     }
     @GetMapping("/jobs/{id}/events")
     List<Event> events(@PathVariable String id){

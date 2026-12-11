@@ -8,13 +8,14 @@ interface Dashboard {
   totalJobs:number; draftJobs:number; totalRevisions:number; migrated:number; failed:number;
   pending:number; inProgress:number; other:number; verifiedBytes:number; liveMigrationEnabled:boolean;
 }
-interface Settings {mode:string;liveMigrationEnabled:boolean;workers:number;maxRevisions:number;retrySeconds:number;}
+interface Settings {mode:string;liveMigrationEnabled:boolean;workers:number;maxRevisions:number;retrySeconds:number;windowStartUtc:string;windowEndUtc:string;windowOpen:boolean;maxChecksumBytes:number;}
 interface JobDraft {name:string;fromDate:string;toDate:string;sourceRule:string;targetRule:string;}
 interface Job extends JobDraft {id:string;status:string;createdAt:string;}
 interface Summary {uniqueContentIds:number;logicalBytes:number;verifiedBytes:number;states:Record<string,number>;}
 interface Item {id:number;did:number;contentId:string;revision:string;contentDate:string;sourceRule:string;targetRule:string;bytes:number;status:string;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;attempts:number;}
 interface Page {total:number;offset:number;limit:number;items:Item[];}
 interface Attempt {attempt:number;startedAt:string;endedAt:string|null;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;}
+interface Integrity {sourceSha256:string;destinationSha256:string|null;sourceBytes:number;destinationBytes:number|null;sourceReadAt:string;destinationReadAt:string|null;match:boolean;}
 interface JobEvent {type:string;detail:string;createdAt:string;}
 
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
@@ -27,7 +28,7 @@ export class AppComponent implements OnInit,OnDestroy {
   keyInput=''; private operatorKey='';
   loading=false; detailLoading=false; saving=false; error='';message='';
   selectedId='';summary:Summary|null=null;page:Page|null=null;events:JobEvent[]=[];
-  filter='';offset=0;limit=50;selectedItem:Item|null=null;attempts:Attempt[]=[];
+  filter='';offset=0;limit=50;selectedItem:Item|null=null;attempts:Attempt[]=[];integrity:Integrity|null=null;
   readonly statuses=['PENDING','IN_PROGRESS','VERIFYING','SUCCESS','FAILED','RETRY_PENDING','SKIPPED','RECONCILE_REQUIRED','VALIDATION_FAILED','CANCELLED'];
   readonly actions=[{id:'start',label:'Start',states:['READY']},{id:'pause',label:'Pause',states:['RUNNING']},
     {id:'resume',label:'Resume',states:['PAUSED']},{id:'retry',label:'Prepare failed retry',states:['PAUSED','COMPLETED_WITH_ERRORS']},
@@ -89,8 +90,9 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   inspect(item:Item){
-    this.selectedItem=item;this.attempts=[];
+    this.selectedItem=item;this.attempts=[];this.integrity=null;
     const id=this.selectedId;
+    this.http.get<Integrity|null>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/integrity',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.integrity=r;},error:e=>this.error=this.errorText(e)});
     this.http.get<Attempt[]>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/attempts',this.options()).subscribe({
       next:a=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.attempts=a;},error:e=>this.error=this.errorText(e)
     });

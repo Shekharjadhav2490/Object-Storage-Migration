@@ -1,12 +1,12 @@
 # Delivery status and release gates
 
 ## Implemented in source
-Foundation, Oracle scripts, local demo, WCC discovery/migration client, date-range manifest, bounded persistent JDBC execution, status tracking, read-only reconciliation, job event history, automatic pre-write retries, dashboard and CSV export. Tests included.
+Foundation, Oracle scripts, local demo, WCC discovery/migration client, date-range manifest, bounded persistent JDBC execution, status tracking, read-only reconciliation, job event history, automatic pre-write retries, dashboard and CSV export. Primary SHA-256 comparison and UTC write window added. Tests included.
 
 ## Verification required
 Build backend and frontend; run test suite; exercise demo workflow; execute Oracle DDL on a disposable dedicated schema; verify SQL compatibility with installed Oracle version; test REST contract against non-production WCC. Compare reported size and bucket against independent content retrieval and verify all expected renditions. Confirm search counts and historical revision coverage.
 
 ## Remaining enterprise features
-Independent source/destination checksums and all-rendition validation, approved enterprise SSO/RBAC and named audit attribution, OAuth token lifecycle, scheduled windows and email notification, comprehensive reports and Excel workbook export, true unique repository-wide progress/reclaimed capacity, scalable checkpointed discovery and multi-instance execution. The current design uses a single instance and capped pilot jobs. Benchmark against Oracle's supported migration tool; obtain production approval and tested recovery runbook before full migration.
+Independent direct OCI verification and all-rendition validation, approved enterprise SSO/RBAC and named audit attribution, OAuth token lifecycle, per-job scheduling and email notification, comprehensive reports and Excel workbook export, true unique repository-wide progress/reclaimed capacity, scalable checkpointed discovery and multi-instance execution. The current design uses a single instance and capped pilot jobs. Benchmark against Oracle's supported migration tool; obtain production approval and tested recovery runbook before full migration.
 
 Do not mark production-ready on source code completion alone.
