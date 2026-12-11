@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { forkJoin, interval, Subscription } from 'rxjs';
 
+interface BatchRange {fromDate:string;toDate:string;}
+interface Portfolio {discoveredRevisions:number;verifiedRevisions:number;verifiedPrimaryBytes:number;unresolvedRevisions:number;}
 interface Dashboard {
   totalJobs:number; draftJobs:number; totalRevisions:number; migrated:number; failed:number;
   pending:number; inProgress:number; other:number; verifiedBytes:number; liveMigrationEnabled:boolean;
@@ -30,6 +32,10 @@ export class AppComponent implements OnInit,OnDestroy {
   private http=inject(HttpClient);
   private timer?:Subscription;
   private epoch=0;
+  batchDays=7;batchRanges:BatchRange[]=[];portfolio:Portfolio|null=null;targetPrimaryTb=50;
+  previewBatches(){this.batchRanges=[];this.http.get<BatchRange[]>('/api/v1/portfolio/plan',{...this.options(),params:new HttpParams().set('from',this.form.fromDate).set('to',this.form.toDate).set('days',this.batchDays)}).subscribe({next:r=>this.batchRanges=r,error:e=>this.error=this.errorText(e)});}
+  useBatch(r:BatchRange){this.form={...this.form,fromDate:r.fromDate,toDate:r.toDate};}
+  loadPortfolio(){this.portfolio=null;this.http.get<Portfolio>('/api/v1/portfolio/progress',{...this.options(),params:new HttpParams().set('source',this.form.sourceRule).set('target',this.form.targetRule)}).subscribe({next:r=>this.portfolio=r,error:e=>this.error=this.errorText(e)});}
   workerDetails:WorkerDetail[]=[];
   workers:Workers|null=null;workerLimit=1;
   setWorkerLimit(){this.http.post<Workers>('/api/v1/workers/limit?value='+encodeURIComponent(this.workerLimit),null,this.options()).subscribe({next:r=>this.workers=r,error:e=>this.error=this.errorText(e)});}
@@ -54,7 +60,7 @@ export class AppComponent implements OnInit,OnDestroy {
   get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
   get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
   private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey}:{})};}
-  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
     forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard',this.options()),jobs:this.http.get<Job[]>('/api/v1/jobs',this.options()),
