@@ -64,6 +64,12 @@ public class MigrationEngine {
     }
     private void event(String id,String type,String detail){
         db.update("INSERT INTO MIG_JOB_EVENT(JOB_ID,EVENT_TYPE,DETAIL,CREATED_AT) VALUES(?,?,?,?)",id,type,detail,now());
+        if(settings.notifications()&&Set.of("JOB_FINISHED","DISCOVERY_FAILED","CIRCUIT_PAUSED","RECONCILED","CANCELLED").contains(type)){
+            db.update("""
+                INSERT INTO MIG_NOTIFICATION(EVENT_ID,STATUS,CREATED_AT)
+                SELECT MAX(ID),'PENDING',? FROM MIG_JOB_EVENT WHERE JOB_ID=? AND EVENT_TYPE=?
+                """,now(),id,type);
+        }
     }
     private void status(String id,String state){db.update("UPDATE MIG_JOB SET STATUS=? WHERE ID=?",state,id);}
     private void noOther(String id){

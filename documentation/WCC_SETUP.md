@@ -4,7 +4,7 @@
 - WCC version/patch supports OCIObjectStorage and xStorageRule relocation. Confirm enabled component, configured OCI storage provider, source rules and destination rule.
 - Approved service account can read required content and storage metadata; bucket/object details may require administrative privileges. Restrict the account as much as feasible.
 - Approved TLS truststore; never disable verification.
-- Dedicated utility Oracle schema for exactly one WCC instance/environment. Apply all three database scripts once.
+- Dedicated utility Oracle schema for exactly one WCC instance/environment. Apply all four database scripts once.
 - Confirm approved original-content-date UQF search query using WCC REST search with a known small date range. Use literal placeholders {from} and {toExclusive} (ISO calendar dates substituted by the adapter). No default guessed query is supplied. Confirm the selected result date field dDocCreatedDate and UTC semantics for the deployed patch. Validate search completeness and versions with known historical documents.
 - Use allowed Standard/InfrequentAccess target buckets only. Archive retrieval and tier migration are outside this pilot.
 
@@ -56,5 +56,23 @@ Automatic retries are limited to transient read/preflight errors (up to three to
 ## Primary integrity and window
 Before each new write, the adapter streams the primary revision from WCC, validates the size and persists SHA-256. After the storage change it compares a new stream with the saved baseline. A reconciliation without a baseline cannot become SUCCESS. No data is written to local disk. This adds approximately twice the primary logical volume in WCC-to-utility network traffic; benchmark the impact before scaling. The configured window is UTC and supports overnight ranges. New dispatch and writes are deferred outside it; an already-issued call may finish later. No schedule is configured by default. Earlier success rows are not retrospectively checksum-verified.
 
+## Local role-based access and SMTP
+MIG_OPERATOR_KEY is required in WCC mode; optionally configure distinct random keys (24+ characters) via MIG_ADMIN_KEY and MIG_VIEWER_KEY. Set MIG_ADMIN_NAME, MIG_OPERATOR_NAME and MIG_VIEWER_NAME to approved actor labels. Admin and Operator can mutate jobs; Viewer can read reports but not mutate; Admin alone can read the mutation audit. Shared role keys are not per-person identity, and the audit is not tamper-proof. Keep all keys outside Git. Demo mode has unrestricted local access.
+
+Optional notifications (disabled by default, never sent in demo):
+```bash
+export MIG_NOTIFICATIONS_ENABLED=true
+export MIG_MAIL_FROM='approved-sender@example.invalid'
+export MIG_MAIL_TO='approved-recipient@example.invalid'
+export SPRING_MAIL_HOST='approved-smtp.example.invalid'
+export SPRING_MAIL_PORT=587
+export SPRING_MAIL_USERNAME='approved-user'
+read -rsp 'SMTP password: ' SPRING_MAIL_PASSWORD; echo; export SPRING_MAIL_PASSWORD
+export SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true
+export SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true
+export SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED=true
+```
+Replace the placeholders with approved internal configuration. Use the documented Spring Boot mail properties in a private external configuration file if environment map binding differs. Configure TLS identity checking and bounded timeouts (included defaults). Notification records are queued atomically with job events; messages contain only job reference and event category. SMTP outcomes may be uncertain; UNKNOWN and SENDING are not automatically resent. Review against mail relay logs before any manually approved resend.
+
 ## Production blockers
-Actual WCC payloads, complete repository discovery, non-primary rendition integrity and independent direct OCI checksums, token refresh, identity-based roles and audit, scheduling windows, approved notification channels, full-volume performance, rollback procedure, secure deployment and multi-instance scaling are unverified or not implemented. Do not run the 50 TB production migration until these gates are met. Compare against Oracle's native migration tool before committing to the API approach.
+Actual WCC payloads, complete repository discovery, non-primary rendition integrity and independent direct OCI checksums, token refresh, enterprise SSO and immutable per-user audit, approved notification channel testing, full-volume performance, rollback procedure, secure deployment and multi-instance scaling are unverified or not implemented. Do not run the 50 TB production migration until these gates are met. Compare against Oracle's native migration tool before committing to the API approach.

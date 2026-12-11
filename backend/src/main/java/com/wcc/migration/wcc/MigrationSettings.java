@@ -28,6 +28,10 @@ public class MigrationSettings {
         if(start.equals(end))throw new IllegalArgumentException("Migration window start and end must differ");
         return start.isBefore(end)?!time.isBefore(start)&&time.isBefore(end):!time.isBefore(start)||time.isBefore(end);
     }
+    public String viewerKey(){return env.getProperty("mig.viewer-key","");}
+    public String adminKey(){return env.getProperty("mig.admin-key","");}
+    public String actor(String role){return env.getProperty("mig."+role.toLowerCase(java.util.Locale.ROOT)+"-name",role.toLowerCase(java.util.Locale.ROOT));}
+    public boolean notifications(){return real()&&env.getProperty("mig.notifications-enabled",Boolean.class,false);}
     public String operatorKey(){return env.getProperty("mig.operator-key","");}
     private Set<String> set(String key){
         return Arrays.stream(env.getProperty(key,"").split(",")).map(String::strip).filter(s->!s.isBlank()).collect(Collectors.toUnmodifiableSet());
@@ -45,6 +49,12 @@ public class MigrationSettings {
             set("mig.source-rules").isEmpty() || set("mig.target-rules").isEmpty() ||
             !env.getProperty("server.address","").equals("127.0.0.1"))
             throw new IllegalArgumentException("WCC mode requires dedicated Oracle schema, loopback binding, allowlisted rules and a 24+ character operator key");
+        var keys=java.util.List.of(operatorKey(),viewerKey(),adminKey()).stream().filter(k->!k.isBlank()).toList();
+        if(keys.stream().anyMatch(k->k.length()<24)||new java.util.HashSet<>(keys).size()!=keys.size())
+            throw new IllegalArgumentException("Configured role keys must be distinct and at least 24 characters");
+        for(String role:java.util.List.of("ADMIN","OPERATOR","VIEWER")){
+            if(!actor(role).matches("[A-Za-z0-9_.@-]{1,100}"))throw new IllegalArgumentException("Invalid local actor label");
+        }
         return new OracleWccGateway(env.getProperty("mig.wcc-url",""),env.getProperty("mig.wcc-token",""),
             env.getProperty("mig.wcc-user",""),env.getProperty("mig.wcc-password",""),env.getProperty("mig.search-template",""),
             set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json);

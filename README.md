@@ -34,9 +34,12 @@ Create a draft (e.g. 2020-01-01 through 2020-01-03, source FS_DEMO, target OCI_D
 The default H2 file is backend/data/migration-demo. Phase 1 used backend/data/migration; it is not automatically copied to avoid mixing demo data with older records.
 
 ## Oracle development/pilot schema
-Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Run database/001_schema.sql and database/002_runtime.sql and database/003_integrity.sql exactly once, in sequence, as the utility schema owner. If earlier scripts were applied, apply only the remaining numbered scripts. Never run them in the WCC schema.
+Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Run database/001_schema.sql and database/002_runtime.sql and database/003_integrity.sql and database/004_operations.sql exactly once, in sequence, as the utility schema owner. If earlier scripts were applied, apply only the remaining numbered scripts. Never run them in the WCC schema.
 
 For real read-only discovery, configure the variables in documentation/WCC_SETUP.md and start using the oracle profile. Use a separate schema per WCC environment; never share a demo and real schema. WCC mode requires HTTPS, an approved query template, allowlisted rules/buckets and local operator key. Real writes remain disabled unless MIG_LIVE_WRITE=true is explicitly set before startup. Keep the backend and frontend bound to loopback. This is not an enterprise SSO/RBAC implementation.
+
+## Operational features
+Excel export contains summary, revision details, daily and monthly verified totals, and attempt errors. Trailing-hour metrics show logical throughput and conditional ETA. Optional SMTP sends job event notifications only in real WCC mode. Local Admin, Operator and Viewer keys enforce role permissions; only Admin can read mutation audit history. See WCC_SETUP for settings. This is not enterprise SSO.
 
 ## API
 - GET /api/v1/health, /dashboard, /settings, /jobs

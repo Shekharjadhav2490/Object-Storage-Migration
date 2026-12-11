@@ -11,6 +11,12 @@ mig:
   max-revisions: 1000
   retry-seconds: 30
 spring:
+  mail:
+    properties:
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+      mail.smtp.ssl.checkserveridentity: true
   application:
     name: object-storage-migration
   datasource:

@@ -16,6 +16,10 @@ interface Item {id:number;did:number;contentId:string;revision:string;contentDat
 interface Page {total:number;offset:number;limit:number;items:Item[];}
 interface Attempt {attempt:number;startedAt:string;endedAt:string|null;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;}
 interface Integrity {sourceSha256:string;destinationSha256:string|null;sourceBytes:number;destinationBytes:number|null;sourceReadAt:string;destinationReadAt:string|null;match:boolean;}
+interface Session {role:string;actor:string;notificationsEnabled:boolean;}
+interface Rate {verifiedLastHour:number;bytesLastHour:number;remainingBytes:number;mbPerSecond:number;estimatedHours:number|null;}
+interface Notice {eventId:number;eventType:string;status:string;createdAt:string;sentAt:string|null;errorCode:string|null;}
+interface Audit {actor:string;role:string;action:string;httpStatus:number|null;createdAt:string;}
 interface JobEvent {type:string;detail:string;createdAt:string;}
 
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
@@ -23,6 +27,7 @@ export class AppComponent implements OnInit,OnDestroy {
   private http=inject(HttpClient);
   private timer?:Subscription;
   private epoch=0;
+  session:Session|null=null;rate:Rate|null=null;notices:Notice[]=[];audit:Audit[]=[];showAudit=false;
   dashboard:Dashboard|null=null; settings:Settings|null=null; jobs:Job[]=[];
   form:JobDraft={name:'',fromDate:'',toDate:'',sourceRule:'',targetRule:''};
   keyInput=''; private operatorKey='';
@@ -35,6 +40,7 @@ export class AppComponent implements OnInit,OnDestroy {
     {id:'cancel',label:'Cancel unstarted',states:['DRAFT','READY','PAUSED','FAILED']}];
   ngOnInit(){this.refresh();this.timer=interval(5000).subscribe(()=>{if(!this.loading&&!this.saving)this.refresh(true);});}
   ngOnDestroy(){this.timer?.unsubscribe();}
+  get canWrite(){return this.session!==null&&this.session.role!=='VIEWER';}
   get validRange(){return !this.form.fromDate||!this.form.toDate||this.form.fromDate<=this.form.toDate;}
   get selected(){return this.jobs.find(j=>j.id===this.selectedId);}
   get verifiedGb(){return (this.dashboard?.verifiedBytes??0)/1e9;}
@@ -42,42 +48,42 @@ export class AppComponent implements OnInit,OnDestroy {
   get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
   get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
   private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey}:{})};}
-  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.settings=null;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.settings=null;this.session=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
     forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard',this.options()),jobs:this.http.get<Job[]>('/api/v1/jobs',this.options()),
-      settings:this.http.get<Settings>('/api/v1/settings',this.options())}).subscribe({
-      next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.loading=false;if(this.selectedId)this.loadDetails();},
+      settings:this.http.get<Settings>('/api/v1/settings',this.options()),session:this.http.get<Session>('/api/v1/session',this.options())}).subscribe({
+      next:r=>{this.dashboard=r.dashboard;this.jobs=r.jobs;this.settings=r.settings;this.session=r.session;this.loading=false;if(this.selectedId)this.loadDetails();},
       error:e=>{this.loading=false;this.error=this.errorText(e);}
     });
   }
   create(){
-    if(this.saving||!this.validRange)return;
+    if(this.saving||!this.validRange||!this.canWrite)return;
     this.saving=true;this.error='';this.message='';
     this.http.post<Job>('/api/v1/jobs',this.form,this.options()).subscribe({
       next:j=>{this.saving=false;this.message='Draft saved. Discover the content before starting migration.';this.form.name='';this.select(j.id);this.refresh();},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }
-  select(id:string){this.selectedId=id;this.filter='';this.offset=0;this.selectedItem=null;this.attempts=[];this.summary=null;this.page=null;this.events=[];this.loadDetails();}
+  select(id:string){this.selectedId=id;this.rate=null;this.notices=[];this.filter='';this.offset=0;this.selectedItem=null;this.attempts=[];this.summary=null;this.page=null;this.events=[];this.loadDetails();}
   private params(limit=this.limit){return new HttpParams().set('status',this.filter).set('offset',this.offset).set('limit',limit);}
   loadDetails(){
     if(!this.selectedId)return;const id=this.selectedId,epoch=++this.epoch;this.detailLoading=true;
     const base='/api/v1/jobs/'+encodeURIComponent(id);
     forkJoin({summary:this.http.get<Summary>(base+'/summary',this.options()),page:this.http.get<Page>(base+'/items',{...this.options(),params:this.params()}),
-      events:this.http.get<JobEvent[]>(base+'/events',this.options())}).subscribe({
-      next:r=>{if(epoch!==this.epoch)return;this.summary=r.summary;this.page=r.page;this.events=r.events;this.detailLoading=false;},
+      events:this.http.get<JobEvent[]>(base+'/events',this.options()),rate:this.http.get<Rate>(base+'/metrics',this.options()),notices:this.http.get<Notice[]>(base+'/notifications',this.options())}).subscribe({
+      next:r=>{if(epoch!==this.epoch)return;this.summary=r.summary;this.page=r.page;this.events=r.events;this.rate=r.rate;this.notices=r.notices;this.detailLoading=false;},
       error:e=>{if(epoch!==this.epoch)return;this.detailLoading=false;this.error=this.errorText(e);}
     });
   }
   changeFilter(){this.offset=0;this.selectedItem=null;this.attempts=[];this.loadDetails();}
   changePage(delta:number){this.offset=Math.max(0,this.offset+delta*this.limit);this.selectedItem=null;this.attempts=[];this.loadDetails();}
   allowed(a:{id:string;states:string[]}){
-    if(this.saving||!this.selected||!a.states.includes(this.selected.status))return false;
+    if(!this.canWrite||this.saving||!this.selected||!a.states.includes(this.selected.status))return false;
     return !['start','resume'].includes(a.id)||this.settings?.mode==='demo'||this.settings?.liveMigrationEnabled===true;
   }
   action(action:string){
-    if(!this.selectedId||this.saving)return;
+    if(!this.selectedId||this.saving||!this.canWrite)return;
     if(['start','resume','cancel'].includes(action)&&!window.confirm(action==='cancel'?'Cancel unstarted entries? Completed and uncertain results are retained.':this.settings?.mode==='wcc'?'Execute real WCC storage-rule updates for this approved manifest?':'Run the simulated migration?'))return;
     const base='/api/v1/jobs/'+encodeURIComponent(this.selectedId);
     this.post(base+(action==='discover'?'/discover':'/actions/'+action),action==='discover'?'Read-only discovery requested.':action+' requested.');
@@ -98,6 +104,7 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   reconcile(item:Item){
+    if(!this.canWrite)return;
     if(!window.confirm('Run read-only verification? No new migration write will be issued.'))return;
     this.post('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/items/'+item.id+'/reconcile','Reconciliation requested.');
   }
@@ -107,6 +114,17 @@ export class AppComponent implements OnInit,OnDestroy {
       next:blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='migration-report-'+this.offset+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
       error:e=>this.error=this.errorText(e)
     });
+  }
+  exportExcel(){
+    if(!this.selectedId)return;
+    this.http.get('/api/v1/jobs/'+encodeURIComponent(this.selectedId)+'/report.xlsx',{...this.options(),params:new HttpParams().set('status',this.filter),responseType:'blob'}).subscribe({
+      next:blob=>{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='migration-report.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},
+      error:e=>this.error=this.errorText(e)
+    });
+  }
+  loadAudit(){
+    if(this.session?.role!=='ADMIN')return;this.showAudit=true;
+    this.http.get<Audit[]>('/api/v1/admin/audit',this.options()).subscribe({next:r=>this.audit=r,error:e=>this.error=this.errorText(e)});
   }
   private errorText(e:HttpErrorResponse):string{
     if(e.status===401)return 'Operator key required or invalid. Enter the local operator key to connect.';
