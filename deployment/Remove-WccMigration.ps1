@@ -6,7 +6,8 @@ if($svc.Status -ne 'Stopped'){throw 'Pause migration, drain tasks and stop servi
 $exe=Join-Path (Resolve-Path -LiteralPath $InstallDirectory).Path 'WccMigration.exe'
 if(!(Test-Path -LiteralPath $exe -PathType Leaf)){throw 'Missing WccMigration.exe'}
 [xml]$config=Get-Content -LiteralPath (Join-Path (Split-Path -Parent $exe) 'WccMigration.xml') -Raw
-if($config.DocumentElement.Name -cne 'service' -or $config.service.id -cne 'WccMigration'){
+$serviceId=$config.SelectSingleNode('/service/id')
+if($null -eq $serviceId -or $serviceId.InnerText -cne 'WccMigration'){
  throw 'WinSW configuration must define service ID WccMigration'
 }
 if($PSCmdlet.ShouldProcess('WccMigration','Uninstall service; retain files and database')){

@@ -9,7 +9,8 @@ foreach($name in @('WccMigration.exe','WccMigration.xml','migration.jar')){
 }
 $xmlPath=Join-Path $root 'WccMigration.xml'
 [xml]$config=Get-Content -LiteralPath $xmlPath -Raw
-if($config.DocumentElement.Name -cne 'service' -or $config.service.id -cne 'WccMigration'){
+$serviceId=$config.SelectSingleNode('/service/id')
+if($null -eq $serviceId -or $serviceId.InnerText -cne 'WccMigration'){
  throw 'WinSW configuration must define service ID WccMigration'
 }
 if(Get-Service -Name WccMigration -ErrorAction SilentlyContinue){throw 'Service already exists'}
