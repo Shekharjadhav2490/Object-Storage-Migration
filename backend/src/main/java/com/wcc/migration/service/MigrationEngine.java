@@ -28,6 +28,11 @@ public class MigrationEngine {
     private boolean closing=false;
     private int active=0, consecutiveTransient=0;
     private int dispatchLimit;
+    private final Map<String,WorkerStat> workerStats=new TreeMap<>();
+    private static final class WorkerStat {boolean busy;long tasks,totalMillis;}
+    private synchronized void workerStarted(String name){workerStats.computeIfAbsent(name,k->new WorkerStat()).busy=true;}
+    private synchronized void workerEnded(String name,long started){var w=workerStats.get(name);w.busy=false;w.tasks++;w.totalMillis+=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-started);}
+    public synchronized List<Map<String,Object>> workerDetails(){return workerStats.entrySet().stream().map(e->Map.<String,Object>of("name",e.getKey(),"busy",e.getValue().busy,"settled",e.getValue().tasks,"averageMillis",e.getValue().tasks==0?0:e.getValue().totalMillis/e.getValue().tasks)).toList();}
     private final java.util.concurrent.atomic.LongAdder settledTasks=new java.util.concurrent.atomic.LongAdder();
     public synchronized Map<String,Object> workerMetrics(){
         var runtime=Runtime.getRuntime();
@@ -198,7 +203,7 @@ public class MigrationEngine {
     }
     private synchronized void submit(Runnable task){
         active++;
-        try{pool.submit(()->{try{task.run();}finally{settledTasks.increment();synchronized(this){active--;}}});}
+        try{pool.submit(()->{String name=Thread.currentThread().getName();long started=System.nanoTime();workerStarted(name);try{task.run();}finally{workerEnded(name,started);settledTasks.increment();synchronized(this){active--;}}});}
         catch(RejectedExecutionException e){active--;throw e;}
     }
     private void finish(Work w,String state,Integer http,String code,String detail){
@@ -208,7 +213,7 @@ public class MigrationEngine {
             db.update("UPDATE MIG_CONTENT SET STATUS=?,VERIFIED_AT=? WHERE ID=?",state,"SUCCESS".equals(state)?now():null,w.id());
         });
     }
-    private synchronized void transientResult(boolean failure){if(failure)consecutiveTransient++;else consecutiveTransient=0;}
+    private synchronized void transientResult(boolean failure){if(failure){consecutiveTransient++;if(consecutiveTransient>=2)dispatchLimit=Math.max(1,dispatchLimit/2);}else consecutiveTransient=0;}
     private String sourceHash(Work w){
         return db.query("SELECT SOURCE_SHA256 FROM MIG_INTEGRITY WHERE MIG_CONTENT_ID=?",(r,n)->r.getString(1),w.id())
             .stream().findFirst().orElse(null);
