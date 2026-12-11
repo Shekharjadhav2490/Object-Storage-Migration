@@ -14,6 +14,7 @@ public class MigrationSettings {
     public MigrationSettings(Environment env){this.env=env;}
     public String environment(){String name=env.getProperty("mig.environment","DEV");if(!Set.of("DEV","TEST","UAT","PROD").contains(name))throw new IllegalArgumentException("Invalid MIG_ENVIRONMENT");return name;}
     public boolean adminWorkflow(){return env.getProperty("mig.admin-workflow",Boolean.class,false);}
+    public String coordinatorPath(){return env.getProperty("mig.coordinator-path","");}
     public String endpointIdentity(){return real()?env.getProperty("mig.wcc-url",""):"demo";}
     public String mode(){return env.getProperty("mig.mode","demo");}
     public boolean real(){return "wcc".equals(mode());}
@@ -70,6 +71,7 @@ public class MigrationSettings {
             set("mig.source-rules").isEmpty() || set("mig.target-rules").isEmpty() ||
             !env.getProperty("server.address","").equals("127.0.0.1"))
             throw new IllegalArgumentException("WCC mode requires dedicated Oracle schema, loopback binding, allowlisted rules and a 24+ character operator key");
+        if(adminWorkflow()&&(adminKey().length()<24||coordinatorPath().isBlank()))throw new IllegalArgumentException("Admin workflow requires admin key and shared coordinator path");
         var keys=java.util.List.of(operatorKey(),viewerKey(),adminKey()).stream().filter(k->!k.isBlank()).toList();
         if(keys.stream().anyMatch(k->k.length()<24)||new java.util.HashSet<>(keys).size()!=keys.size())
             throw new IllegalArgumentException("Configured role keys must be distinct and at least 24 characters");

@@ -27,6 +27,7 @@ public class MigrationEngine {
     private final String owner=UUID.randomUUID().toString();
     private final ExecutorService pool;
     private boolean closing=false;
+    private EnvironmentLease environmentLease;
     private int active=0, consecutiveTransient=0;
     private int dispatchLimit;
     private final Map<String,WorkerStat> workerStats=new TreeMap<>();
@@ -52,6 +53,8 @@ public class MigrationEngine {
     private long count(String sql,Object... args){return db.queryForObject(sql,Long.class,args);}
     private ResponseStatusException conflict(String message){return new ResponseStatusException(HttpStatus.CONFLICT,message);}
     @PostConstruct void acquire(){
+        if(settings.adminWorkflow())environmentLease=EnvironmentLease.acquire(settings.coordinatorPath(),settings.environment());
+        try{
         try{db.update("INSERT INTO MIG_RUNTIME (ID,RUN_MODE) VALUES (1,?)",settings.mode());}
         catch(DuplicateKeyException ignored){}
         // Acquisition and recovery must commit together.
@@ -70,12 +73,16 @@ public class MigrationEngine {
             db.update("UPDATE MIG_JOB SET STATUS='PAUSED' WHERE STATUS='RUNNING'");
             db.update("UPDATE MIG_JOB SET STATUS='FAILED' WHERE STATUS='DISCOVERING'");
         });
+        }catch(RuntimeException ex){if(environmentLease!=null)environmentLease.close(false);throw ex;}
     }
     @PreDestroy void stop(){
         synchronized(this){closing=true;pool.shutdown();}
         try{
-            if(pool.awaitTermination(30,TimeUnit.SECONDS))
+            if(pool.awaitTermination(30,TimeUnit.SECONDS)){
+                boolean safe=count("SELECT COUNT(*) FROM MIG_JOB WHERE STATUS IN ('RUNNING','PAUSED','DISCOVERING')")==0 && count("SELECT COUNT(*) FROM MIG_CONTENT WHERE STATUS IN ('IN_PROGRESS','VERIFYING','RECONCILE_REQUIRED','VALIDATION_FAILED')")==0;
                 db.update("UPDATE MIG_RUNTIME SET OWNER_ID=NULL WHERE ID=1 AND OWNER_ID=?",owner);
+                if(environmentLease!=null)environmentLease.close(safe);
+            }
             else {
                 LOG.warn("Worker drain timed out; runtime guard retained for offline recovery");
                 pool.shutdownNow();
