@@ -1,0 +1,3 @@
+-- Apply once in the dedicated utility schema after 005_renditions.sql.
+CREATE INDEX IX_MIG_CONTENT_FIRST_VER ON MIG_CONTENT (STATUS,DID,VERIFIED_AT,ID);
+CREATE INDEX IX_MIG_CONTENT_DID ON MIG_CONTENT (DID,ID);

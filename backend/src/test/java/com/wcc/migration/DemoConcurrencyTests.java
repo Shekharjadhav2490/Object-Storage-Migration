@@ -12,8 +12,8 @@ class DemoConcurrencyTests {
    var gateway=new DemoGateway();
    var revisions=new ArrayList<WccGateway.Revision>();
    var start=LocalDate.of(2000,1,1);
-   gateway.discover(start,start.plusDays(333), "FS",revisions::add);
-   assertEquals(1002,revisions.size());
+   gateway.discover(start,start.plusDays(33333), "FS",r->{if(revisions.size()<100_000)revisions.add(r);});
+   assertEquals(100_000,revisions.size());
    var seen=ConcurrentHashMap.<Long>newKeySet();
    try(var pool=Executors.newFixedThreadPool(workers)){
     var tasks=new ArrayList<Callable<Void>>();
@@ -24,7 +24,7 @@ class DemoConcurrencyTests {
      assertTrue(gateway.inspect(r,"OCI").primaryVerified());
      return null;
     });
-    for(var future:pool.invokeAll(tasks,30,TimeUnit.SECONDS))future.get();
+    for(var future:pool.invokeAll(tasks,60,TimeUnit.SECONDS))future.get();
    }
    assertEquals(revisions.size(),seen.size());
   }

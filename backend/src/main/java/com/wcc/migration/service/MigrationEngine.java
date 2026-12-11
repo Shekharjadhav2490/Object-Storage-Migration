@@ -19,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 @org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization
 public class MigrationEngine {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(MigrationEngine.class);
     private final JdbcTemplate db;
     private final TransactionTemplate tx;
     private final WccGateway gateway;
@@ -53,10 +54,11 @@ public class MigrationEngine {
     @PostConstruct void acquire(){
         try{db.update("INSERT INTO MIG_RUNTIME (ID,RUN_MODE) VALUES (1,?)",settings.mode());}
         catch(DuplicateKeyException ignored){}
-        if(db.update("UPDATE MIG_RUNTIME SET OWNER_ID=? WHERE ID=1 AND OWNER_ID IS NULL AND RUN_MODE=?",owner,settings.mode())!=1)
-            throw new IllegalStateException("Database belongs to another mode or migration instance; follow documented offline recovery");
-        // Previous requests may have reached WCC. Never assume they failed.
+        // Acquisition and recovery must commit together.
         tx.executeWithoutResult(s->{
+            if(db.update("UPDATE MIG_RUNTIME SET OWNER_ID=? WHERE ID=1 AND OWNER_ID IS NULL AND RUN_MODE=?",owner,settings.mode())!=1)
+                throw new IllegalStateException("Database belongs to another mode or migration instance; follow documented offline recovery");
+            // Previous requests may have reached WCC. Never assume they failed.
             db.update("UPDATE MIG_ATTEMPT SET ENDED_AT=?, ERROR_CODE='INTERRUPTED', ERROR_MESSAGE='Prior process stopped; reconcile before retry' WHERE ENDED_AT IS NULL",now());
             db.update("UPDATE MIG_CONTENT SET STATUS='RECONCILE_REQUIRED' WHERE STATUS IN ('IN_PROGRESS','VERIFYING')");
             db.update("UPDATE MIG_JOB SET STATUS='PAUSED' WHERE STATUS='RUNNING'");
@@ -68,8 +70,15 @@ public class MigrationEngine {
         try{
             if(pool.awaitTermination(30,TimeUnit.SECONDS))
                 db.update("UPDATE MIG_RUNTIME SET OWNER_ID=NULL WHERE ID=1 AND OWNER_ID=?",owner);
-            else pool.shutdownNow(); // retain guard when outcome is uncertain
-        }catch(InterruptedException e){Thread.currentThread().interrupt();pool.shutdownNow();}
+            else {
+                LOG.warn("Worker drain timed out; runtime guard retained for offline recovery");
+                pool.shutdownNow();
+            }
+        }catch(InterruptedException e){
+            LOG.warn("Worker drain interrupted; runtime guard retained for offline recovery");
+            Thread.currentThread().interrupt();
+            pool.shutdownNow();
+        }
     }
     private record JobRow(String id,LocalDate from,LocalDate to,String source,String target,String status){}
     private JobRow job(String id){
@@ -203,7 +212,7 @@ public class MigrationEngine {
     }
     private synchronized void submit(Runnable task){
         active++;
-        try{pool.submit(()->{String name=Thread.currentThread().getName();long started=System.nanoTime();workerStarted(name);try{task.run();}finally{workerEnded(name,started);settledTasks.increment();synchronized(this){active--;}}});}
+        try{pool.submit(()->{String name=Thread.currentThread().getName();long started=System.nanoTime();workerStarted(name);try{task.run();}catch(RuntimeException e){LOG.error("Migration task aborted: {}",e.getClass().getSimpleName());}finally{workerEnded(name,started);settledTasks.increment();synchronized(this){active--;}}});}
         catch(RejectedExecutionException e){active--;throw e;}
     }
     private void finish(Work w,String state,Integer http,String code,String detail){

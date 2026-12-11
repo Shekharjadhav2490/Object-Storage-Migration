@@ -1,4 +1,10 @@
 # Performance and reliability acceptance
-Storage cost calculator is out of scope. Prioritize safe throughput and integrity.
-Automated checks: demo gateway concurrency at 1/4/8/16/32/64 workers (1002 revisions per run); separate Spring/H2 workflow with four dispatch slots and three revisions. Gateway test is not an end-to-end throughput benchmark and does not stream checksums. Existing workflow checks actual demo checksum comparisons.
-Pending: sustained end-to-end tests, restart during write, injected ambiguous writes and checksum mismatches, Oracle schema and Windows service tests. Use approved nonproduction WCC and independently reconciled manifests. Start with 10 revisions, then 100, 1000 and 10000 only after approval. Record verified logical MB/s, latency, error counts, heap, DB and WCC utilization. Compare concurrency levels and stop if service owner thresholds are breached. Never use live production data for synthetic tests. Do not infer 50 TB duration from in-memory gateway timings.
+
+Run `mvn -B clean verify` from backend on Java 21. The suite includes:
+
+- A 100,000-revision simulation for each of 1, 4, 8, 16, 32 and 64 concurrent gateway workers. Gateway timings exclude database round trips and content transfer.
+- Engine dispatch with 1, 4, 8, 16, 32 and 64 workers, using a barrier to prove that the configured workers can be in flight together, with one gateway write per revision.
+- H2 aggregation over 100,000 simulated revisions plus overlapping and unresolved entries, exercising all chart periods and repository ETA.
+- Injected pre-write timeouts, post-write timeouts with both delivered and undelivered writes, checksum mismatch, overlap blocking and skip behavior, plus restart from persisted in-progress work with the ownership guard.
+
+The job size cap remains 10,000 revisions. For sustained nonproduction testing, use multiple approved manifests, representative sizes and renditions, and each worker setting under the intended API pacing. Capture verified bytes/sec, request latency, error and retry counts, heap, DB connection acquisition, SQL plans and repository-side utilization. Agree on stop thresholds with the service owners before increasing load. The synthetic results do not predict WCC, OCI, or Oracle production throughput.

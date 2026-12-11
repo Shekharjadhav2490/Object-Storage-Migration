@@ -7,6 +7,11 @@ $exe=Join-Path $root 'WccMigration.exe'
 foreach($name in @('WccMigration.exe','WccMigration.xml','migration.jar')){
  if(!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)){throw "Missing $name"}
 }
+$xmlPath=Join-Path $root 'WccMigration.xml'
+[xml]$config=Get-Content -LiteralPath $xmlPath -Raw
+if($config.DocumentElement.Name -cne 'service' -or $config.service.id -cne 'WccMigration'){
+ throw 'WinSW configuration must define service ID WccMigration'
+}
 if(Get-Service -Name WccMigration -ErrorAction SilentlyContinue){throw 'Service already exists'}
 if($PSCmdlet.ShouldProcess($root,'Install Windows service (does not start)')){
  & $exe install

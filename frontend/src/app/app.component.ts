@@ -4,6 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpParams } from '@angular/common/http';
 import { forkJoin, interval, Subscription } from 'rxjs';
 
+type Period = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+interface HistoryBucket {start:string;verifiedRevisions:number;verifiedPrimaryBytes:number;}
+interface RepositoryHistory {timeZone:string;buckets:HistoryBucket[];}
+interface RepositoryRate extends Rate {remainingRevisions:number;revisionsPerHour:number;}
 interface BatchRange {fromDate:string;toDate:string;}
 interface Portfolio {discoveredRevisions:number;verifiedRevisions:number;verifiedPrimaryBytes:number;unresolvedRevisions:number;}
 interface Dashboard {
@@ -36,6 +40,24 @@ export class AppComponent implements OnInit,OnDestroy {
   previewBatches(){this.batchRanges=[];this.http.get<BatchRange[]>('/api/v1/portfolio/plan',{...this.options(),params:new HttpParams().set('from',this.form.fromDate).set('to',this.form.toDate).set('days',this.batchDays)}).subscribe({next:r=>this.batchRanges=r,error:e=>this.error=this.errorText(e)});}
   useBatch(r:BatchRange){this.form={...this.form,fromDate:r.fromDate,toDate:r.toDate};}
   loadPortfolio(){this.portfolio=null;this.http.get<Portfolio>('/api/v1/portfolio/progress',{...this.options(),params:new HttpParams().set('source',this.form.sourceRule).set('target',this.form.targetRule)}).subscribe({next:r=>this.portfolio=r,error:e=>this.error=this.errorText(e)});}
+  period:Period='DAILY';
+  history:RepositoryHistory|null=null;
+  repositoryRate:RepositoryRate|null=null;
+  private repositoryRequest?:Subscription;
+  get chartMax(){return Math.max(1,...(this.history?.buckets.map(b=>b.verifiedRevisions)??[]));}
+  loadRepositoryMetrics(){
+    this.repositoryRequest?.unsubscribe();
+    this.history=null;
+    this.repositoryRate=null;
+    const options=this.options();
+    this.repositoryRequest=forkJoin({
+      history:this.http.get<RepositoryHistory>('/api/v1/portfolio/history',{...options,params:{period:this.period}}),
+      rate:this.http.get<RepositoryRate>('/api/v1/portfolio/throughput',options)
+    }).subscribe({
+      next:r=>{this.history=r.history;this.repositoryRate=r.rate;},
+      error:e=>this.error=this.errorText(e)
+    });
+  }
   workerDetails:WorkerDetail[]=[];
   workers:Workers|null=null;workerLimit=1;
   setWorkerLimit(){this.http.post<Workers>('/api/v1/workers/limit?value='+encodeURIComponent(this.workerLimit),null,this.options()).subscribe({next:r=>this.workers=r,error:e=>this.error=this.errorText(e)});}
@@ -51,7 +73,7 @@ export class AppComponent implements OnInit,OnDestroy {
     {id:'resume',label:'Resume',states:['PAUSED']},{id:'retry',label:'Prepare failed retry',states:['PAUSED','COMPLETED_WITH_ERRORS']},
     {id:'cancel',label:'Cancel unstarted',states:['DRAFT','READY','PAUSED','FAILED']}];
   ngOnInit(){this.refresh();this.timer=interval(5000).subscribe(()=>{if(!this.loading&&!this.saving)this.refresh(true);});}
-  ngOnDestroy(){this.timer?.unsubscribe();}
+  ngOnDestroy(){this.timer?.unsubscribe();this.repositoryRequest?.unsubscribe();}
   get canWrite(){return this.session!==null&&this.session.role!=='VIEWER';}
   get validRange(){return !this.form.fromDate||!this.form.toDate||this.form.fromDate<=this.form.toDate;}
   get selected(){return this.jobs.find(j=>j.id===this.selectedId);}
@@ -60,7 +82,7 @@ export class AppComponent implements OnInit,OnDestroy {
   get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
   get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
   private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey}:{})};}
-  connect(){this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  connect(){this.repositoryRequest?.unsubscribe();this.history=null;this.repositoryRate=null;this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
     forkJoin({dashboard:this.http.get<Dashboard>('/api/v1/dashboard',this.options()),jobs:this.http.get<Job[]>('/api/v1/jobs',this.options()),

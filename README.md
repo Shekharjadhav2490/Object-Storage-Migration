@@ -31,15 +31,15 @@ Open http://localhost:4200. Health: http://localhost:8080/api/v1/health.
 ### Demo walkthrough
 Create a draft (e.g. 2020-01-01 through 2020-01-03, source FS_DEMO, target OCI_DEMO). Select it, Discover / dry run, inspect entries, Start. There are three simulated revisions per date; the second revision per date generates one transient read failure, retried after 30 seconds. Use Pause / Resume, filter statuses, inspect attempts, and export current page. No WCC calls in demo. Simulated external rule state is in-memory and resets on application restart; utility job history persists. All demo outcomes are simulated.
 
-The default H2 file is backend/data/migration-demo. Phase 1 used backend/data/migration; it is not automatically copied to avoid mixing demo data with older records.
+The default H2 file is backend/data/migration-demo. When overriding the demo H2 JDBC URL, include `DB_CLOSE_ON_EXIT=FALSE` so Spring can release the ownership guard before H2 closes. Phase 1 used backend/data/migration; it is not automatically copied to avoid mixing demo data with older records.
 
 ## Oracle development/pilot schema
-Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Run database/001_schema.sql and database/002_runtime.sql and database/003_integrity.sql and database/004_operations.sql and database/005_renditions.sql exactly once, in sequence, as the utility schema owner. If earlier scripts were applied, apply only the remaining numbered scripts. Never run them in the WCC schema.
+Ask a DBA for a dedicated utility schema and approved Oracle network/TLS configuration. Apply the numbered scripts in database/ from 001_schema.sql through 006_repository_metrics.sql once, in sequence, as the utility schema owner. If earlier scripts were applied, apply only the remaining numbered scripts. Never run them in the WCC schema.
 
 For real read-only discovery, configure the variables in documentation/WCC_SETUP.md and start using the oracle profile. Use a separate schema per WCC environment; never share a demo and real schema. WCC mode requires HTTPS, an approved query template, allowlisted rules/buckets and local operator key. Real writes remain disabled unless MIG_LIVE_WRITE=true is explicitly set before startup. Keep the backend and frontend bound to loopback. This is not an enterprise SSO/RBAC implementation.
 
 ## Operational features
-Excel export contains summary, revision details, daily and monthly verified totals, and attempt errors. Trailing-hour metrics show logical throughput and conditional ETA. Optional SMTP sends job event notifications only in real WCC mode. Local Admin, Operator and Viewer keys enforce role permissions; only Admin can read mutation audit history. See WCC_SETUP for settings. This is not enterprise SSO.
+Excel export contains summary, revision details, daily and monthly verified totals, and attempt errors. The repository dashboard shows twelve daily, weekly (Monday start), or monthly buckets of first verified migrations, plus trailing-hour logical throughput and conditional ETA. The charts use the JVM time zone, which must stay consistent with the time zone used to write verification timestamps. Set `-Duser.timezone=UTC` for new installations. Optional SMTP sends job event notifications only in real WCC mode. Local Admin, Operator and Viewer keys enforce role permissions; only Admin can read mutation audit history. See WCC_SETUP for settings. This is not enterprise SSO.
 
 ## Additional rendition verification
 Live pilot requires explicit MIG_EXPECTED_CORE_RENDITIONS (none, web, alternate, or web,alternate) for a homogeneous, independently checked manifest. All listed attachments are captured and compared before/after. Unknown optional core renditions, DAM conversions, thumbnails/previews and direct OCI integrity still require an independent inventory. Older successful rows are not retrospectively verified. See WCC_SETUP.
@@ -53,6 +53,7 @@ Live pilot requires explicit MIG_EXPECTED_CORE_RENDITIONS (none, web, alternate,
 - GET /api/v1/jobs/{id}/items/{itemId}/attempts
 - POST /api/v1/jobs/{id}/items/{itemId}/reconcile (read-only)
 - GET /api/v1/jobs/{id}/report.csv?status=&offset=0&limit=1000 (paginated CSV)
+- GET /api/v1/portfolio/history?period=DAILY (DAILY, WEEKLY, MONTHLY) and /api/v1/portfolio/throughput
 
 ## Windows hosting
 See deployment/WINDOWS_SERVER.md. The worker capacity is configured at startup; Admin may adjust the dispatch limit within that capacity while running. Global API pacing defaults to 10 requests/sec. Runtime limit resets on restart.
@@ -65,5 +66,5 @@ WCC search scope is original document creation date, then eligible released non-
 
 SUCCESS in WCC mode means the target storage rule and expected primary object metadata (allowed bucket, online storage tier, primary size) were reported by WCC. New SUCCESS results also require a matching pre/post primary SHA-256 from streamed WCC revision downloads. Older successes have no baseline. This is not independent direct OCI retrieval or verification of every expected rendition. Do not treat logical bytes as reclaimed source space. Dashboard totals are job-revision entries and can include overlapping manifests. A timeout after a possible write is never automatically retried; it enters reconciliation. No raw remote response body or credentials are retained.
 
-See documentation/WCC_SETUP.md and documentation/ROADMAP.md for remaining gates, recovery instructions and pilot acceptance criteria.
+See [development status](documentation/DEVELOPMENT_STATUS.md), [WCC setup](documentation/WCC_SETUP.md), and the [production runbook](deployment/PRODUCTION_RUNBOOK.md) for verification and release gates.
 Oracle documentation: https://docs.oracle.com/en/cloud/paas/webcenter-content/wc-objectstorage-integration/index.html

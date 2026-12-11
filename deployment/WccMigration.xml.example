@@ -5,8 +5,8 @@
   <executable>C:\Java\jdk-21\bin\java.exe</executable>
   <arguments>-Xms512m -Xmx4g -jar "%BASE%\migration.jar"</arguments>
   <workingdirectory>%BASE%</workingdirectory>
-  <startmode>Automatic</startmode>
-  <stoptimeout>60 sec</stoptimeout>
+  <startmode>Manual</startmode>
+  <stoptimeout>90 sec</stoptimeout>
   <log mode="roll"/>
   <env name="MIG_LIVE_WRITE" value="false"/>
   <env name="MIG_WORKERS" value="1"/>

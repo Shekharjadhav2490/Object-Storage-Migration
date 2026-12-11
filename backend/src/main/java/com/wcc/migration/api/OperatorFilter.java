@@ -11,6 +11,9 @@ import java.time.Instant;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.http.server.PathContainer.PathSegment;
+import org.springframework.web.util.ServletRequestPathUtils;
+import java.util.stream.Collectors;
 
 @Component
 public class OperatorFilter extends OncePerRequestFilter {
@@ -25,7 +28,10 @@ public class OperatorFilter extends OncePerRequestFilter {
     }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
       throws ServletException,IOException {
-        String path=request.getRequestURI();
+        // Apply the same decoded, matrix-parameter-free path semantics as MVC.
+        String path=ServletRequestPathUtils.parseAndCache(request).pathWithinApplication().elements().stream()
+            .map(element -> element instanceof PathSegment segment ? segment.valueToMatch() : element.value())
+            .collect(Collectors.joining());
         if(!path.startsWith("/api/")){chain.doFilter(request,response);return;}
         response.setHeader("Cache-Control","no-store");
         String role="ADMIN",actor="demo";
@@ -39,7 +45,7 @@ public class OperatorFilter extends OncePerRequestFilter {
         }
         request.setAttribute("mig.role",role);request.setAttribute("mig.actor",actor);
         boolean read=request.getMethod().equals("GET")||request.getMethod().equals("HEAD");
-        if((!read&&role.equals("VIEWER"))||(path.equals("/api/v1/admin/audit")&&!role.equals("ADMIN"))){
+        if((!read&&role.equals("VIEWER"))||(path.startsWith("/api/v1/admin/")&&!role.equals("ADMIN"))){
             reject(response,403,"Insufficient role permissions");return;
         }
         if(read){chain.doFilter(request,response);return;}

@@ -5,6 +5,41 @@
   <div *ngIf="settings?.mode==='demo'" class="alert">Demo mode: all content IDs, files and outcomes are simulated. No Oracle WCC request is sent. Use a separate Oracle schema for real WCC mode.</div>
   <div *ngIf="settings?.mode==='wcc'" class="alert">WCC pilot only. New successful migrations require target rule, primary object metadata and a matching pre/post WCC primary SHA-256. Configured web/alternate renditions and listed attachments also require matching checksums; other renditions still require independent verification.</div>
   <section *ngIf="session"><h2>Repository migration planning</h2><p>Uses the date range and storage rules entered in the job form below. Preview only; select a batch and create its draft explicitly. Split further if discovery exceeds the revision limit.</p><label>Days per batch <input type="number" min="1" max="366" [(ngModel)]="batchDays"></label><button (click)="previewBatches()" [disabled]="!form.fromDate||!form.toDate||!validRange">Preview batches</button><div class="table-wrap" *ngIf="batchRanges.length"><table><thead><tr><th>From</th><th>To (inclusive)</th><th>Action</th></tr></thead><tbody><tr *ngFor="let b of batchRanges"><td>{{b.fromDate}}</td><td>{{b.toDate}}</td><td><button (click)="useBatch(b)" [disabled]="!canWrite">Use range</button></td></tr></tbody></table></div><h3>Consolidated progress</h3><label>Estimated primary logical volume (TB) <input type="number" min="0.001" [(ngModel)]="targetPrimaryTb"></label><button (click)="loadPortfolio()" [disabled]="!form.sourceRule||!form.targetRule">Load rule-pair progress</button><div *ngIf="portfolio as p"><p>Distinct discovered revisions: {{p.discoveredRevisions | number}} · Latest successful revisions: {{p.verifiedRevisions | number}} · Latest unresolved: {{p.unresolvedRevisions | number}}</p><p>Verified primary TB: {{p.verifiedPrimaryBytes/1e12 | number:'1.0-6'}} · Estimated primary-volume progress: {{targetPrimaryTb>0?(100*p.verifiedPrimaryBytes/1e12/targetPrimaryTb | number:'1.0-2'):'—'}}%</p><p>Latest recorded entry per dID for selected rule pair, not live repository inventory. The denominator must be primary logical bytes, not total filesystem allocation. No physical space savings are inferred.</p></div></section>
+  <section *ngIf="session">
+    <h2>Repository-wide verified migration</h2>
+    <label>Chart period
+      <select [(ngModel)]="period" (ngModelChange)="loadRepositoryMetrics()">
+        <option value="DAILY">Daily</option>
+        <option value="WEEKLY">Weekly</option>
+        <option value="MONTHLY">Monthly</option>
+      </select>
+    </label>
+    <button (click)="loadRepositoryMetrics()">Load repository metrics</button>
+    <div *ngIf="history as h" class="table-wrap">
+      <table>
+        <caption>First verified migrations by period start ({{h.timeZone}}). Current period is partial.</caption>
+        <thead><tr><th scope="col">Period start</th><th scope="col">Verified revisions</th><th scope="col">Verified primary GB</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let b of h.buckets">
+            <th scope="row">{{b.start}}</th>
+            <td><div class="chart-value"><meter min="0" [max]="chartMax" [value]="b.verifiedRevisions" [attr.aria-label]="'Verified revisions for '+b.start"></meter>{{b.verifiedRevisions | number}}</div></td>
+            <td>{{b.verifiedPrimaryBytes/1e9 | number:'1.0-6'}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div *ngIf="repositoryRate as r">
+      <h3>Repository throughput and estimated completion</h3>
+      <div class="summary">
+        <div>Newly verified revisions/hour<strong>{{r.revisionsPerHour | number}}</strong></div>
+        <div>Primary MB/sec<strong>{{r.mbPerSecond | number:'1.0-3'}}</strong></div>
+        <div>Queued or active revisions<strong>{{r.remainingRevisions | number}}</strong></div>
+        <div>Queued or active GB<strong>{{r.remainingBytes/1e9 | number:'1.0-3'}}</strong></div>
+        <div>Estimated hours<strong>{{r.estimatedHours===null?'Insufficient data':(r.estimatedHours | number:'1.0-2')}}</strong></div>
+      </div>
+      <p>Rates use the last 60 minutes, including idle time. The estimate covers discovered, runnable work and excludes unresolved outcomes and future discoveries.</p>
+    </div>
+  </section>
   <section *ngIf="workers as w"><h2>Migration worker monitoring</h2><p>Capacity: {{w.capacity}} · Dispatch limit: {{w.dispatchLimit}} · Active tasks: {{w.active}} · Available slots: {{w.available}} · Settled tasks: {{w.settledTasks}} · API starts/sec limit: {{w.requestsPerSecond}}</p><p>JVM heap: {{w.heapUsedBytes/1048576 | number:'1.0-0'}} / {{w.heapMaxBytes/1048576 | number:'1.0-0'}} MiB</p><div class="table-wrap"><table><thead><tr><th>Worker</th><th>State</th><th>Settled tasks</th><th>Average task ms</th></tr></thead><tbody><tr *ngFor="let d of workerDetails"><td>{{d.name}}</td><td>{{d.busy?'Busy':'Idle'}}</td><td>{{d.settled}}</td><td>{{d.averageMillis}}</td></tr></tbody></table></div><div *ngIf="session?.role==='ADMIN'"><label>Runtime dispatch limit <input type="number" min="1" [max]="w.capacity" [(ngModel)]="workerLimit"></label><button (click)="setWorkerLimit()" [disabled]="workerLimit<1||workerLimit>w.capacity">Apply limit</button><p>Lowering the limit lets active tasks settle. Two consecutive transient failures reduce the dispatch limit; the existing circuit pause remains. Runtime setting resets on restart.</p></div></section>
   <div *ngIf="session as s" class="alert">Signed in as {{s.actor}} · {{s.role}} · Email notifications {{s.notificationsEnabled?'enabled':'disabled'}} <button *ngIf="s.role==='ADMIN'" (click)="loadAudit()">View access audit</button></div>
   <section *ngIf="showAudit && session?.role==='ADMIN'"><h2>Operator access audit</h2><p>Latest 100 mutation intent and outcome records; local role identities only.</p><button (click)="loadAudit()">Refresh audit</button><div class="table-wrap"><table><thead><tr><th>Actor</th><th>Role</th><th>Action</th><th>HTTP outcome</th><th>UTC time</th></tr></thead><tbody><tr *ngFor="let a of audit"><td>{{a.actor}}</td><td>{{a.role}}</td><td>{{a.action}}</td><td>{{a.httpStatus??'Intent recorded'}}</td><td>{{a.createdAt}}</td></tr></tbody></table></div></section>
