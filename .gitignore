@@ -1,0 +1,16 @@
+**/target/
+**/node_modules/
+**/dist/
+**/.angular/
+**/data/
+.idea/
+.vscode/
+*.iml
+.env
+.env.*
+*.log
+*.jks
+*.p12
+*.pem
+*.key
+wallet/

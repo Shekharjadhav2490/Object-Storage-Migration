@@ -1,0 +1,46 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+  shutdown: graceful
+  error:
+    include-message: never
+    include-stacktrace: never
+mig:
+  mode: demo
+  live-write: false
+  workers: 1
+  max-revisions: 1000
+  retry-seconds: 30
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mail:
+    properties:
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+      mail.smtp.ssl.checkserveridentity: true
+  application:
+    name: object-storage-migration
+  datasource:
+    url: jdbc:h2:file:./data/migration-demo;MODE=Oracle;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password: ""
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema-h2.sql
+      continue-on-error: false
+---
+spring:
+  config:
+    activate:
+      on-profile: oracle
+  datasource:
+    url: ${MIG_DB_URL}
+    username: ${MIG_DB_USER}
+    password: ${MIG_DB_PASSWORD}
+    driver-class-name: oracle.jdbc.OracleDriver
+  sql:
+    init:
+      mode: never
