@@ -4,7 +4,7 @@
 - WCC version/patch supports OCIObjectStorage and xStorageRule relocation. Confirm enabled component, configured OCI storage provider, source rules and destination rule.
 - Approved service account can read required content and storage metadata; bucket/object details may require administrative privileges. Restrict the account as much as feasible.
 - Approved TLS truststore; never disable verification.
-- Dedicated utility Oracle schema for exactly one WCC instance/environment. Apply all four database scripts once.
+- Dedicated utility Oracle schema for exactly one WCC instance/environment. Apply all five database scripts once.
 - Confirm approved original-content-date UQF search query using WCC REST search with a known small date range. Use literal placeholders {from} and {toExclusive} (ISO calendar dates substituted by the adapter). No default guessed query is supplied. Confirm the selected result date field dDocCreatedDate and UTC semantics for the deployed patch. Validate search completeness and versions with known historical documents.
 - Use allowed Standard/InfrequentAccess target buckets only. Archive retrieval and tier migration are outside this pilot.
 
@@ -73,6 +73,9 @@ export SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true
 export SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED=true
 ```
 Replace the placeholders with approved internal configuration. Use the documented Spring Boot mail properties in a private external configuration file if environment map binding differs. Configure TLS identity checking and bounded timeouts (included defaults). Notification records are queued atomically with job events; messages contain only job reference and event category. SMTP outcomes may be uncertain; UNKNOWN and SENDING are not automatically resent. Review against mail relay logs before any manually approved resend.
+
+## Additional rendition pilot validation
+Set MIG_EXPECTED_CORE_RENDITIONS to web, alternate, web,alternate or none before live pilot startup. This is an explicit assertion of expected core renditions for each selected revision; only use a homogeneous independently verified manifest. Do not use none unless the source inventory supports it. The utility downloads each configured core rendition and every attachment returned by the revision attachment-list API, saves an immutable baseline (including an empty inventory), compares the post-write inventory and SHA-256 values, and checks target core metadata for required web/alternate entries. A new SUCCESS requires matching primary and additional baseline. Reconciliation of old uncertain entries without the additional baseline fails closed. The additional rendition group has a separate total byte limit equal to MIG_MAX_CHECKSUM_BYTES; large groups or more than 100 attachments are blocked before writes. Attachment inventory completeness and core presence must be tested against deployed WCC. Thumbnails, previews, DAM conversions and independent OCI reads are outside this implementation.
 
 ## Production blockers
 Actual WCC payloads, complete repository discovery, non-primary rendition integrity and independent direct OCI checksums, token refresh, enterprise SSO and immutable per-user audit, approved notification channel testing, full-volume performance, rollback procedure, secure deployment and multi-instance scaling are unverified or not implemented. Do not run the 50 TB production migration until these gates are met. Compare against Oracle's native migration tool before committing to the API approach.

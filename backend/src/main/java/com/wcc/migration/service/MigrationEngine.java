@@ -211,13 +211,45 @@ public class MigrationEngine {
         db.update("INSERT INTO MIG_INTEGRITY(MIG_CONTENT_ID,SOURCE_SHA256,SOURCE_BYTES,SOURCE_READ_AT) VALUES(?,?,?,?)",
             w.id(),digest.sha256(),digest.bytes(),now());
     }
+    private Map<String,WccGateway.Digest> savedAdditional(Work w){
+        Map<String,WccGateway.Digest> values=new TreeMap<>();
+        db.query("SELECT RENDITION_KEY,SOURCE_SHA256,SOURCE_BYTES FROM MIG_RENDITION_DIGEST WHERE MIG_CONTENT_ID=?",r->{
+            values.put(r.getString(1),new WccGateway.Digest(r.getString(2),r.getLong(3)));
+        },w.id());
+        return values;
+    }
+    private boolean hasAdditionalBaseline(Work w){
+        return count("SELECT COUNT(*) FROM MIG_RENDITION_BASELINE WHERE MIG_CONTENT_ID=?",w.id())==1;
+    }
+    private void saveAdditional(Work w){
+        var values=gateway.additionalDigests(w.revision(),settings.maxChecksumBytes());
+        tx.executeWithoutResult(s->{
+            if(hasAdditionalBaseline(w)){
+                if(!savedAdditional(w).equals(values))throw new WccFailure(null,"RENDITION_BASELINE_CHANGED","Additional rendition inventory or checksum changed; no write issued",false);
+                return;
+            }
+            db.update("INSERT INTO MIG_RENDITION_BASELINE(MIG_CONTENT_ID,CAPTURED_AT) VALUES(?,?)",w.id(),now());
+            values.forEach((key,d)->db.update("INSERT INTO MIG_RENDITION_DIGEST(MIG_CONTENT_ID,RENDITION_KEY,SOURCE_SHA256,SOURCE_BYTES) VALUES(?,?,?,?)",w.id(),key,d.sha256(),d.bytes()));
+        });
+    }
+    private boolean verifyAdditional(Work w){
+        if(!hasAdditionalBaseline(w))return false;
+        var expected=savedAdditional(w);
+        var current=gateway.additionalDigests(w.revision(),settings.maxChecksumBytes());
+        tx.executeWithoutResult(s->{
+            db.update("UPDATE MIG_RENDITION_DIGEST SET DEST_SHA256=NULL,DEST_BYTES=NULL,VERIFIED_AT=NULL WHERE MIG_CONTENT_ID=?",w.id());
+            current.forEach((key,d)->db.update("UPDATE MIG_RENDITION_DIGEST SET DEST_SHA256=?,DEST_BYTES=?,VERIFIED_AT=? WHERE MIG_CONTENT_ID=? AND RENDITION_KEY=?",
+                d.sha256(),d.bytes(),now(),w.id(),key));
+        });
+        return expected.equals(current);
+    }
     private boolean verifyDigest(Work w){
         String expected=sourceHash(w);
         if(expected==null)return false; // Existing target without a pre-write baseline cannot become SUCCESS.
         var actual=gateway.primaryDigest(w.revision(),settings.maxChecksumBytes());
         db.update("UPDATE MIG_INTEGRITY SET DEST_SHA256=?,DEST_BYTES=?,DEST_READ_AT=? WHERE MIG_CONTENT_ID=?",
             actual.sha256(),actual.bytes(),now(),w.id());
-        return expected.equals(actual.sha256())&&actual.bytes()==w.revision().bytes();
+        return expected.equals(actual.sha256())&&actual.bytes()==w.revision().bytes()&&verifyAdditional(w);
     }
     private void run(Work w,boolean reconcile){
         boolean mayHaveWritten=reconcile;Integer http=null;
@@ -238,6 +270,7 @@ public class MigrationEngine {
             if(!settings.allowed(w.revision().rule(),w.target()))throw new WccFailure(null,"RULE_NOT_ALLOWED","Storage rules no longer allowlisted",false);
             if(!gateway.demo()&&!settings.live())throw new WccFailure(null,"WRITE_DISABLED","Live write is disabled",false);
             saveSource(w,gateway.primaryDigest(w.revision(),settings.maxChecksumBytes()));
+            saveAdditional(w);
             // Do not send a new write after the window closes during the source read.
             if(!settings.windowOpen()){
                 finish(w,"PENDING",null,"WINDOW_CLOSED","Write deferred until the configured window opens");
@@ -257,7 +290,7 @@ public class MigrationEngine {
             var after=gateway.inspect(w.revision(),w.target());
             if(w.target().equals(after.rule())&&after.primaryVerified()&&verifyDigest(w))
                 finish(w,"SUCCESS",http,null,null);
-            else finish(w,"VALIDATION_FAILED",http,"VERIFY_INCOMPLETE","Target rule, primary metadata or source/destination SHA-256 did not verify");
+            else finish(w,"VALIDATION_FAILED",http,"VERIFY_INCOMPLETE","Target rule, primary metadata or primary/additional rendition checksum did not verify");
             transientResult(false);
         }catch(RuntimeException ex){
             WccFailure f=ex instanceof WccFailure wf?wf:null;

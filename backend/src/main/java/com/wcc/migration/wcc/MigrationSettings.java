@@ -32,6 +32,14 @@ public class MigrationSettings {
     public String adminKey(){return env.getProperty("mig.admin-key","");}
     public String actor(String role){return env.getProperty("mig."+role.toLowerCase(java.util.Locale.ROOT)+"-name",role.toLowerCase(java.util.Locale.ROOT));}
     public boolean notifications(){return real()&&env.getProperty("mig.notifications-enabled",Boolean.class,false);}
+    public Set<String> expectedCore(){
+        String raw=env.getProperty("mig.expected-core-renditions","");
+        if(raw.equalsIgnoreCase("none"))return Set.of();
+        Set<String> configured=set("mig.expected-core-renditions");
+        if(!Set.of("web","alternate").containsAll(configured)||configured.isEmpty()&&live())
+            throw new IllegalArgumentException("Explicit MIG_EXPECTED_CORE_RENDITIONS=none, web, alternate, or web,alternate required for live pilot");
+        return configured;
+    }
     public String operatorKey(){return env.getProperty("mig.operator-key","");}
     private Set<String> set(String key){
         return Arrays.stream(env.getProperty(key,"").split(",")).map(String::strip).filter(s->!s.isBlank()).collect(Collectors.toUnmodifiableSet());
@@ -57,6 +65,6 @@ public class MigrationSettings {
         }
         return new OracleWccGateway(env.getProperty("mig.wcc-url",""),env.getProperty("mig.wcc-token",""),
             env.getProperty("mig.wcc-user",""),env.getProperty("mig.wcc-password",""),env.getProperty("mig.search-template",""),
-            set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json);
+            set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json,expectedCore());
     }
 }

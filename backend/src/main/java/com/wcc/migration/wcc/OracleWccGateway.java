@@ -23,8 +23,9 @@ public class OracleWccGateway implements WccGateway {
     private final String base, queryTemplate;
     private final Set<String> buckets;
     private final int maxPages;
+    private final Set<String> expectedCore;
     public OracleWccGateway(String base,String bearer,String user,String password,String queryTemplate,
-                            Set<String> buckets,int maxPages,ObjectMapper json) {
+                            Set<String> buckets,int maxPages,ObjectMapper json,Set<String> expectedCore) {
         URI uri=URI.create(base);
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null ||
             uri.getQuery()!=null || uri.getFragment()!=null || !uri.getPath().replaceAll("/+$","").endsWith("/documents/wcc/api/v1.1"))
@@ -34,7 +35,7 @@ public class OracleWccGateway implements WccGateway {
         if(buckets.isEmpty() || (bearer.isBlank() && (user.isBlank() || password.isBlank())))
             throw new IllegalArgumentException("WCC authentication and allowed buckets required");
         this.base=base.replaceAll("/+$",""); this.queryTemplate=queryTemplate; this.buckets=buckets;
-        this.json=json; this.maxPages=maxPages;
+        this.json=json; this.maxPages=maxPages; this.expectedCore=Set.copyOf(expectedCore);
         var factory=new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15))
             .followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofMinutes(5));
@@ -128,28 +129,52 @@ public class OracleWccGateway implements WccGateway {
         if(target.equals(rule)){
             JsonNode objects=root.path("objectStorageInfo");
             if(objects.isArray()){
-                boolean allValid=true,primary=false;
+                boolean allValid=true,primary=false;var found=new HashSet<String>();
                 for(JsonNode o:objects){
                     String tier=o.path("storageTier").asText("");
+                    found.add(o.path("renditionId").asText("").toLowerCase(java.util.Locale.ROOT));
                     boolean valid=buckets.contains(o.path("bucketName").asText(""))&&!o.path("objectName").asText("").isBlank()
                         &&(tier.equals("Standard")||tier.equals("InfrequentAccess"));
                     long size=-1;try{size=Long.parseLong(o.path("size").asText(""));}catch(NumberFormatException ignored){}
                     allValid&=valid&&size>=0;
                     if(o.path("renditionId").asText().equalsIgnoreCase("primaryFile"))primary=valid&&size==r.bytes();
                 }
-                verified=allValid&&primary;
+                verified=allValid&&primary&&(!expectedCore.contains("web")||found.contains("webviewablefile"))&&(!expectedCore.contains("alternate")||found.contains("alternatefile"));
             }
         }
         return new Inspection(did,name,rule,verified);
     }
     @Override public Digest primaryDigest(Revision r,long maxBytes){
-        if(r.bytes()>maxBytes)throw new WccFailure(null,"CHECKSUM_SIZE_LIMIT","Primary exceeds pilot checksum size limit",false);
+        return digest(url("/files/.by.did/"+r.did()+"/data"),r.bytes(),maxBytes);
+    }
+    @Override public java.util.Map<String,Digest> additionalDigests(Revision r,long maxBytes){
+        var result=new java.util.TreeMap<String,Digest>();
+        long used=0;
+        for(String core:expectedCore){
+            URI uri=UriComponentsBuilder.fromUriString(base+"/files/.by.did/"+r.did()+"/data").queryParam("rendition",core).build().encode().toUri();
+            var d=digest(uri,-1,maxBytes-used);used=Math.addExact(used,d.bytes());result.put("core:"+core,d);
+        }
+        JsonNode root=get(url("/files/.by.did/"+r.did()+"/attachments/"));
+        var rows=items(root);
+        if(rows.size()>100||root.path("hasMore").asBoolean(false))throw bad("Attachment inventory exceeds pilot limit or is paginated");
+        if(!root.has("count")||root.path("count").asInt(-1)!=rows.size())throw bad("Attachment inventory count not confirmed");
+        for(JsonNode row:rows){
+            String name=required(row,"extRenditionName");
+            if(name.length()>250||name.equals(".")||name.equals("..")||name.contains("/")||name.contains("\\")||name.chars().anyMatch(Character::isISOControl))throw bad("Unsafe attachment identifier");
+            URI uri=UriComponentsBuilder.fromUriString(base).pathSegment("files",".by.did",Long.toString(r.did()),"attachments",name,"data").build().encode().toUri();
+            var d=digest(uri,number(row,"extRenditionFileSize"),maxBytes-used);used=Math.addExact(used,d.bytes());
+            if(result.put("attachment:"+name,d)!=null)throw bad("Duplicate attachment identifier");
+        }
+        return result;
+    }
+    private Digest digest(URI uri,long expected,long maxBytes){
+        if(expected>maxBytes||maxBytes<0)throw new WccFailure(null,"CHECKSUM_SIZE_LIMIT","Rendition exceeds pilot checksum size limit",false);
         try{
-            return client.get().uri(url("/files/.by.did/"+r.did()+"/data"))
+            return client.get().uri(uri)
                 .accept(MediaType.APPLICATION_OCTET_STREAM).header("Accept-Encoding","identity")
                 .exchange((request,response)->{
                     int status=response.getStatusCode().value();
-                    if(status!=200)throw new WccFailure(status,"CHECKSUM_READ_HTTP","Primary download HTTP "+status,status==429||status>=500);
+                    if(status!=200)throw new WccFailure(status,"CHECKSUM_READ_HTTP","Rendition download HTTP "+status,status==429||status>=500);
                     var type=response.getHeaders().getContentType();
                     if(type==null||!MediaType.APPLICATION_OCTET_STREAM.isCompatibleWith(type))
                         throw bad("Unexpected primary download media type; verify WCC contract");
@@ -163,14 +188,14 @@ public class OracleWccGateway implements WccGateway {
                         byte[] block=new byte[65536];int n;
                         while((n=stream.read(block))!=-1){
                             bytes=Math.addExact(bytes,n);
-                            if(bytes>maxBytes||bytes>r.bytes())throw bad("Primary stream exceeds expected size or limit");
+                            if(bytes>maxBytes||(expected>=0&&bytes>expected))throw bad("Rendition stream exceeds expected size or limit");
                             md.update(block,0,n);
                         }
                     }
-                    if(bytes!=r.bytes())throw bad("Primary stream size does not match discovery");
+                    if(expected>=0&&bytes!=expected)throw bad("Rendition stream size does not match discovery");
                     return new Digest(java.util.HexFormat.of().formatHex(md.digest()),bytes);
                 });
-        }catch(RestClientException e){throw new WccFailure(null,"CHECKSUM_READ_TRANSPORT","Primary download failed",true);}
+        }catch(RestClientException e){throw new WccFailure(null,"CHECKSUM_READ_TRANSPORT","Rendition download failed",true);}
     }
     @Override public int migrate(Revision r,String target){
         try{

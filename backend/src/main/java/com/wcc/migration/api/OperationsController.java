@@ -97,6 +97,21 @@ public class OperationsController {
             r.getString("SOURCE_SHA256").equals(r.getString("DEST_SHA256"))&&r.getLong("SOURCE_BYTES")==r.getLong("DEST_BYTES")),id,item);
         return rows.isEmpty()?ResponseEntity.noContent().build():ResponseEntity.ok(rows.getFirst());
     }
+    @GetMapping("/jobs/{id}/items/{item}/renditions")
+    List<Map<String,Object>> renditions(@PathVariable String id,@PathVariable long item){
+        exists(id);
+        return db.query("""
+            SELECT D.* FROM MIG_RENDITION_DIGEST D JOIN MIG_CONTENT C ON C.ID=D.MIG_CONTENT_ID
+            WHERE C.JOB_ID=? AND C.ID=? ORDER BY D.RENDITION_KEY
+            """,(r,n)->{
+                Map<String,Object> out=new LinkedHashMap<>();
+                out.put("rendition",r.getString("RENDITION_KEY"));out.put("sourceSha256",r.getString("SOURCE_SHA256"));
+                out.put("destinationSha256",r.getString("DEST_SHA256"));out.put("sourceBytes",r.getLong("SOURCE_BYTES"));
+                out.put("destinationBytes",r.getObject("DEST_BYTES"));out.put("checkedAt",time(r,"VERIFIED_AT"));
+                out.put("match",r.getString("SOURCE_SHA256").equals(r.getString("DEST_SHA256"))&&r.getLong("SOURCE_BYTES")==r.getLong("DEST_BYTES"));
+                return out;
+            },id,item);
+    }
     @GetMapping("/jobs/{id}/events")
     List<Event> events(@PathVariable String id){
         exists(id);return db.query("SELECT EVENT_TYPE,DETAIL,CREATED_AT FROM MIG_JOB_EVENT WHERE JOB_ID=? ORDER BY ID DESC FETCH FIRST 100 ROWS ONLY",

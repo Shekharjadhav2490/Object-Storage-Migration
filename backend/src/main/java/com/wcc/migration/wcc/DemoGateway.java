@@ -34,6 +34,12 @@ public class DemoGateway implements WccGateway {
             return new Digest(java.util.HexFormat.of().formatHex(md.digest()),r.bytes());
         }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
     }
+    @Override public java.util.Map<String,Digest> additionalDigests(Revision r,long maxBytes){
+        var web=new Revision(r.did(),r.contentId(),r.revision(),r.date(),r.rule(),2000);
+        var attachment=new Revision(r.did()+1,r.contentId(),r.revision(),r.date(),r.rule(),1000);
+        if(maxBytes<3000)throw new WccFailure(null,"CHECKSUM_SIZE_LIMIT","Additional rendition limit exceeded",false);
+        return java.util.Map.of("core:web",primaryDigest(web,maxBytes),"attachment:demo.txt",primaryDigest(attachment,maxBytes-2000));
+    }
     @Override public int migrate(Revision r,String target){
         rules.put(r.did(),target);
         return 204;

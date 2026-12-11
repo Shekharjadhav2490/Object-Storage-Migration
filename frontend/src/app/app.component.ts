@@ -16,6 +16,7 @@ interface Item {id:number;did:number;contentId:string;revision:string;contentDat
 interface Page {total:number;offset:number;limit:number;items:Item[];}
 interface Attempt {attempt:number;startedAt:string;endedAt:string|null;httpStatus:number|null;errorCode:string|null;errorMessage:string|null;}
 interface Integrity {sourceSha256:string;destinationSha256:string|null;sourceBytes:number;destinationBytes:number|null;sourceReadAt:string;destinationReadAt:string|null;match:boolean;}
+interface Rendition {rendition:string;sourceSha256:string;destinationSha256:string|null;sourceBytes:number;destinationBytes:number|null;checkedAt:string|null;match:boolean;}
 interface Session {role:string;actor:string;notificationsEnabled:boolean;}
 interface Rate {verifiedLastHour:number;bytesLastHour:number;remainingBytes:number;mbPerSecond:number;estimatedHours:number|null;}
 interface Notice {eventId:number;eventType:string;status:string;createdAt:string;sentAt:string|null;errorCode:string|null;}
@@ -33,7 +34,7 @@ export class AppComponent implements OnInit,OnDestroy {
   keyInput=''; private operatorKey='';
   loading=false; detailLoading=false; saving=false; error='';message='';
   selectedId='';summary:Summary|null=null;page:Page|null=null;events:JobEvent[]=[];
-  filter='';offset=0;limit=50;selectedItem:Item|null=null;attempts:Attempt[]=[];integrity:Integrity|null=null;
+  filter='';offset=0;limit=50;selectedItem:Item|null=null;attempts:Attempt[]=[];integrity:Integrity|null=null;renditions:Rendition[]=[];
   readonly statuses=['PENDING','IN_PROGRESS','VERIFYING','SUCCESS','FAILED','RETRY_PENDING','SKIPPED','RECONCILE_REQUIRED','VALIDATION_FAILED','CANCELLED'];
   readonly actions=[{id:'start',label:'Start',states:['READY']},{id:'pause',label:'Pause',states:['RUNNING']},
     {id:'resume',label:'Resume',states:['PAUSED']},{id:'retry',label:'Prepare failed retry',states:['PAUSED','COMPLETED_WITH_ERRORS']},
@@ -96,9 +97,10 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   inspect(item:Item){
-    this.selectedItem=item;this.attempts=[];this.integrity=null;
+    this.selectedItem=item;this.attempts=[];this.integrity=null;this.renditions=[];
     const id=this.selectedId;
     this.http.get<Integrity|null>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/integrity',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.integrity=r;},error:e=>this.error=this.errorText(e)});
+    this.http.get<Rendition[]>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/renditions',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.renditions=r;},error:e=>this.error=this.errorText(e)});
     this.http.get<Attempt[]>('/api/v1/jobs/'+encodeURIComponent(id)+'/items/'+item.id+'/attempts',this.options()).subscribe({
       next:a=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.attempts=a;},error:e=>this.error=this.errorText(e)
     });

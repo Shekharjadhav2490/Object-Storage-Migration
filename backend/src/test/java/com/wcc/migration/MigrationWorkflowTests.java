@@ -42,6 +42,7 @@ class MigrationWorkflowTests {
         mvc.perform(get("/api/v1/jobs/"+id+"/summary")).andExpect(status().isOk()).andExpect(jsonPath("$.states.SUCCESS").value(3));
         assertEquals(4L,db.queryForObject("SELECT COUNT(*) FROM MIG_ATTEMPT",Long.class));
         assertEquals(3L,db.queryForObject("SELECT COUNT(*) FROM MIG_INTEGRITY WHERE SOURCE_SHA256=DEST_SHA256 AND SOURCE_BYTES=DEST_BYTES",Long.class));
+        assertEquals(6L,db.queryForObject("SELECT COUNT(*) FROM MIG_RENDITION_DIGEST WHERE SOURCE_SHA256=DEST_SHA256 AND SOURCE_BYTES=DEST_BYTES",Long.class));
         mvc.perform(get("/api/v1/jobs/"+id+"/metrics")).andExpect(status().isOk()).andExpect(jsonPath("$.verifiedLastHour").value(3));
         var report=mvc.perform(get("/api/v1/jobs/"+id+"/report.xlsx")).andExpect(status().isOk()).andReturn();
         try(var book=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(report.getResponse().getContentAsByteArray()))){
