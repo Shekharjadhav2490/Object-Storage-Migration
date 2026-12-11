@@ -4,3 +4,5 @@
 
 .chart-value { display: flex; align-items: center; gap: 0.75rem; }
 .chart-value meter { width: clamp(5rem, 20vw, 16rem); }
+
+[hidden]{display:none!important}.activity-nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px;background:#172b43;padding:12px;border-radius:10px}.activity-nav button{background:transparent;text-align:left}.activity-nav button.current{background:#3974b5}.activity-nav button:last-child{margin-left:auto}@media(min-width:1000px){main:has(.activity-nav){padding-left:240px;position:relative;min-height:80vh}.activity-nav{position:absolute;left:12px;top:24px;width:210px;flex-direction:column}.activity-nav button:last-child{margin-left:0}}

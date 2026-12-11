@@ -33,6 +33,11 @@ interface JobEvent {type:string;detail:string;createdAt:string;}
 
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
 export class AppComponent implements OnInit,OnDestroy {
+  view='dashboard';
+  readonly views=[{id:'dashboard',label:'Dashboard'},{id:'settings',label:'Application settings'},{id:'connection',label:'WCC connection'},{id:'planning',label:'Migration planning'},{id:'status',label:'Migration status'},{id:'errors',label:'Content and errors'},{id:'workers',label:'Thread management'},{id:'reports',label:'Reports and audit'}];
+  username='';
+  private loginUser='';
+  signOut(){window.location.reload();}
   readonly environments=['DEV','TEST','UAT','PROD'];
   environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number;tierRules:Record<string,string>;locked:boolean;adminWorkflow:boolean}|null=null;
   connectionResult='';connectionTesting=false;
@@ -91,8 +96,8 @@ export class AppComponent implements OnInit,OnDestroy {
   get progress(){return this.dashboard?.totalRevisions?100*this.dashboard.migrated/this.dashboard.totalRevisions:0;}
   get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
   get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
-  private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey}:{})};}
-  connect(){this.repositoryRequest?.unsubscribe();this.history=null;this.repositoryRate=null;this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey,'X-Migration-Admin-User':this.loginUser}:{})};}
+  connect(){this.repositoryRequest?.unsubscribe();this.history=null;this.repositoryRate=null;this.loginUser=this.username;this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
     forkJoin({environment:this.http.get<NonNullable<AppComponent["environmentInfo"]>>(this.api('/api/v1/environment'),this.options()),dashboard:this.http.get<Dashboard>(this.api('/api/v1/dashboard'),this.options()),jobs:this.http.get<Job[]>(this.api('/api/v1/jobs'),this.options()),
@@ -109,7 +114,7 @@ export class AppComponent implements OnInit,OnDestroy {
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }
-  select(id:string){this.selectedId=id;this.rate=null;this.notices=[];this.filter='';this.offset=0;this.selectedItem=null;this.attempts=[];this.summary=null;this.page=null;this.events=[];this.loadDetails();}
+  select(id:string){this.view='status';this.selectedId=id;this.rate=null;this.notices=[];this.filter='';this.offset=0;this.selectedItem=null;this.attempts=[];this.summary=null;this.page=null;this.events=[];this.loadDetails();}
   private params(limit=this.limit){return new HttpParams().set('status',this.filter).set('offset',this.offset).set('limit',limit);}
   loadDetails(){
     if(!this.selectedId)return;const id=this.selectedId,epoch=++this.epoch;this.detailLoading=true;
@@ -139,7 +144,7 @@ export class AppComponent implements OnInit,OnDestroy {
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }
-  inspect(item:Item){
+  inspect(item:Item){this.view='errors';
     this.selectedItem=item;this.attempts=[];this.integrity=null;this.renditions=[];
     const id=this.selectedId;
     this.http.get<Integrity|null>(this.api('/api/v1/jobs/')+encodeURIComponent(id)+'/items/'+item.id+'/integrity',this.options()).subscribe({next:r=>{if(this.selectedId===id&&this.selectedItem?.id===item.id)this.integrity=r;},error:e=>this.error=this.errorText(e)});
@@ -168,7 +173,7 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   loadAudit(){
-    if(this.session?.role!=='ADMIN')return;this.showAudit=true;
+    if(this.session?.role!=='ADMIN')return;this.showAudit=true;this.view='reports';
     this.http.get<Audit[]>(this.api('/api/v1/admin/audit'),this.options()).subscribe({next:r=>this.audit=r,error:e=>this.error=this.errorText(e)});
   }
   private errorText(e:HttpErrorResponse):string{

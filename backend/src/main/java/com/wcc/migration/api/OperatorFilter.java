@@ -41,7 +41,7 @@ public class OperatorFilter extends OncePerRequestFilter {
             else if(same(key,settings.operatorKey()))role="OPERATOR";
             else if(same(key,settings.viewerKey()))role="VIEWER";
             else{reject(response,401,"Access key required");return;}
-            if(settings.adminWorkflow()&&!role.equals("ADMIN")){reject(response,403,"Administrator access required");return;}
+            if(settings.adminWorkflow()&&(!role.equals("ADMIN")||!settings.actor("ADMIN").equals(request.getHeader("X-Migration-Admin-User")))){reject(response,403,"Administrator access required");return;}
             actor=settings.actor(role);
         }
         request.setAttribute("mig.role",role);request.setAttribute("mig.actor",actor);
