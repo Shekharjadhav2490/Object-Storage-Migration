@@ -34,9 +34,13 @@ interface JobEvent {type:string;detail:string;createdAt:string;}
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
 export class AppComponent implements OnInit,OnDestroy {
   readonly environments=['DEV','TEST','UAT','PROD'];
-  environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number}|null=null;
+  environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number;tierRules:Record<string,string>;locked:boolean}|null=null;
+  selectedTier="";
+  chooseTier(){this.form.targetRule=this.environmentInfo?.tierRules[this.selectedTier]??"";}
+  get remainingCount(){const s=this.summary?.states??{};return ["PENDING","RETRY_PENDING","IN_PROGRESS","VERIFYING"].reduce((n,k)=>n+(s[k]??0),0);}
+  get errorCount(){const s=this.summary?.states??{};return ["FAILED","VALIDATION_FAILED","RECONCILE_REQUIRED"].reduce((n,k)=>n+(s[k]??0),0);}
   private http=inject(HttpClient);
-  openEnvironment(name:string){if(!this.environments.includes(name))return;window.location.assign('/'+name.toLowerCase()+'/');}
+  openEnvironment(name:string){if(!this.environmentInfo||this.environmentInfo.locked||this.saving||!this.environments.includes(name))return;window.location.assign('/'+name.toLowerCase()+'/');}
   private api(path:string){const prefix=window.location.pathname.match(/^\/(dev|test|uat|prod)(?:\/|$)/)?.[1];return (prefix?'/'+prefix:'')+path;}
   private timer?:Subscription;
   private epoch=0;

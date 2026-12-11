@@ -24,8 +24,13 @@ public class OracleWccGateway implements WccGateway {
     private final Set<String> buckets;
     private final int maxPages;
     private final Set<String> expectedCore;
+    private final java.util.Map<String,String> tierRules;
     public OracleWccGateway(String base,String bearer,String user,String password,String queryTemplate,
                             Set<String> buckets,int maxPages,ObjectMapper json,Set<String> expectedCore,int requestsPerSecond) {
+        this(base,bearer,user,password,queryTemplate,buckets,maxPages,json,expectedCore,requestsPerSecond,java.util.Map.of());
+    }
+    public OracleWccGateway(String base,String bearer,String user,String password,String queryTemplate,Set<String> buckets,int maxPages,ObjectMapper json,Set<String> expectedCore,int requestsPerSecond,java.util.Map<String,String> tierRules) {
+        this.tierRules=java.util.Map.copyOf(tierRules);
         URI uri=URI.create(base);
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost()==null || uri.getUserInfo()!=null ||
             uri.getQuery()!=null || uri.getFragment()!=null || !uri.getPath().replaceAll("/+$","").endsWith("/documents/wcc/api/v1.1"))
@@ -137,7 +142,8 @@ public class OracleWccGateway implements WccGateway {
                     String tier=o.path("storageTier").asText("");
                     found.add(o.path("renditionId").asText("").toLowerCase(java.util.Locale.ROOT));
                     boolean valid=buckets.contains(o.path("bucketName").asText(""))&&!o.path("objectName").asText("").isBlank()
-                        &&(tier.equals("Standard")||tier.equals("InfrequentAccess"));
+                        &&(tier.equals("Standard")||tier.equals("InfrequentAccess"))
+                        &&tierRules.entrySet().stream().filter(e->e.getValue().equals(target)).allMatch(e->e.getKey().equals(tier));
                     long size=-1;try{size=Long.parseLong(o.path("size").asText(""));}catch(NumberFormatException ignored){}
                     allValid&=valid&&size>=0;
                     if(o.path("renditionId").asText().equalsIgnoreCase("primaryFile"))primary=valid&&size==r.bytes();

@@ -47,6 +47,15 @@ public class MigrationSettings {
     private Set<String> set(String key){
         return Arrays.stream(env.getProperty(key,"").split(",")).map(String::strip).filter(s->!s.isBlank()).collect(Collectors.toUnmodifiableSet());
     }
+    public java.util.Map<String,String> tierRules(){
+        var result=new java.util.LinkedHashMap<String,String>();
+        for(String tier:java.util.List.of("Standard","InfrequentAccess")){
+            String rule=env.getProperty("mig.tier."+tier.toLowerCase(java.util.Locale.ROOT),"").strip();
+            if(!rule.isEmpty()&&(!real()||set("mig.target-rules").contains(rule)))result.put(tier,rule);
+        }
+        if(result.size()!=new java.util.HashSet<>(result.values()).size())throw new IllegalArgumentException("Tier rules must be distinct");
+        return java.util.Map.copyOf(result);
+    }
     public boolean allowed(String source,String target){
         return !real()||(set("mig.source-rules").contains(source)&&set("mig.target-rules").contains(target));
     }
@@ -68,6 +77,6 @@ public class MigrationSettings {
         }
         return new OracleWccGateway(env.getProperty("mig.wcc-url",""),env.getProperty("mig.wcc-token",""),
             env.getProperty("mig.wcc-user",""),env.getProperty("mig.wcc-password",""),env.getProperty("mig.search-template",""),
-            set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json,expectedCore(),requestsPerSecond());
+            set("mig.buckets"),Math.clamp(env.getProperty("mig.max-pages",Integer.class,200),1,10000),json,expectedCore(),requestsPerSecond(),tierRules());
     }
 }
