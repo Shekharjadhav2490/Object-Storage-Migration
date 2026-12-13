@@ -33,8 +33,19 @@ interface JobEvent {type:string;detail:string;createdAt:string;}
 
 @Component({selector:'app-root',standalone:true,imports:[CommonModule,FormsModule],templateUrl:'./app.component.html'})
 export class AppComponent implements OnInit,OnDestroy {
+  databaseForm={type:'H2',url:'',username:'',password:''};
+  databaseResult=''; databaseTesting=false;
+  testDatabase(){
+    if(this.databaseTesting||this.session?.role!=='ADMIN')return;
+    this.databaseTesting=true;this.databaseResult='';
+    const payload={...this.databaseForm};this.databaseForm.password='';
+    this.http.post<{status:string;product:string;elapsedMillis:number}>(this.api('/api/v1/admin/database/test'),payload,this.options()).subscribe({
+      next:r=>{this.databaseTesting=false;this.databaseResult=r.status+' · '+r.product+' · '+r.elapsedMillis+' ms';},
+      error:e=>{this.databaseTesting=false;this.databaseResult=this.errorText(e);}
+    });
+  }
   view='dashboard';
-  readonly views=[{id:'dashboard',label:'Dashboard'},{id:'settings',label:'Application settings'},{id:'connection',label:'WCC connection'},{id:'planning',label:'Migration planning'},{id:'status',label:'Migration status'},{id:'errors',label:'Content and errors'},{id:'workers',label:'Thread management'},{id:'reports',label:'Reports and audit'}];
+  readonly views=[{id:'dashboard',label:'Dashboard'},{id:'settings',label:'Application settings'},{id:'database',label:'Database settings'},{id:'connection',label:'WCC connection'},{id:'planning',label:'Migration planning'},{id:'status',label:'Migration status'},{id:'errors',label:'Content and errors'},{id:'workers',label:'Thread management'},{id:'reports',label:'Reports and audit'}];
   username='';
   private loginUser='';
   signOut(){window.location.reload();}
