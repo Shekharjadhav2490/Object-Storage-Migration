@@ -32,6 +32,7 @@ public class DatabaseSetupController {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             if(candidate.username()==null||!candidate.username().matches("[A-Za-z][A-Za-z0-9_$#]{0,127}")||candidate.password()==null||candidate.password().isEmpty())
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Schema credentials required");
+            url=approved;
             props.setProperty("user",candidate.username());props.setProperty("password",candidate.password());
             props.setProperty("oracle.net.CONNECT_TIMEOUT","10000");props.setProperty("oracle.jdbc.ReadTimeout","10000");
         }else throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unsupported database type");
