@@ -25,6 +25,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class MigrationRecoveryTests {
     @TempDir java.nio.file.Path directory;
+    private java.sql.Connection databaseAnchor;
+    @org.junit.jupiter.api.AfterEach void closeDatabaseAnchor() throws java.sql.SQLException {
+        if(databaseAnchor!=null) databaseAnchor.close();
+    }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 4, 8, 16, 32, 64})
@@ -76,7 +80,11 @@ class MigrationRecoveryTests {
         try {
             seedJob(db, "faults", 1, 2, 8, 3, 4);
             engine.action("faults", "start");
-            drive(engine, () -> "COMPLETED_WITH_ERRORS".equals(jobState(db, "faults")));
+            try {
+                drive(engine, () -> "COMPLETED_WITH_ERRORS".equals(jobState(db, "faults")));
+            } catch (AssertionError failure) {
+                throw new AssertionError("Job="+jobState(db,"faults")+"; revisions="+db.queryForList("SELECT DID,STATUS FROM MIG_CONTENT WHERE JOB_ID='faults' ORDER BY DID")+"; workers="+engine.workerMetrics()+"; attempts="+db.queryForList("SELECT C.DID,A.ATTEMPT_NO,A.ERROR_CODE FROM MIG_ATTEMPT A JOIN MIG_CONTENT C ON C.ID=A.MIG_CONTENT_ID WHERE C.JOB_ID='faults' ORDER BY C.DID,A.ATTEMPT_NO"),failure);
+            }
             assertEquals("SUCCESS", state(db, "faults", 1));
             assertEquals("RECONCILE_REQUIRED", state(db, "faults", 2));
             assertEquals("RECONCILE_REQUIRED", state(db, "faults", 3));
@@ -143,8 +151,10 @@ class MigrationRecoveryTests {
         }
     }
 
-    private JdbcTemplate database() {
+    private JdbcTemplate database() throws java.sql.SQLException {
         var source = new DriverManagerDataSource("jdbc:h2:file:" + directory.resolve("migration") + ";MODE=Oracle", "sa", "");
+        // Keep the file database open across short-lived JDBC operations on Windows.
+        databaseAnchor=source.getConnection();
         new ResourceDatabasePopulator(new ClassPathResource("schema-h2.sql")).execute(source);
         return new JdbcTemplate(source);
     }
