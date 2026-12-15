@@ -45,7 +45,7 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   view='dashboard';
-  readonly views=[{id:'dashboard',label:'Dashboard'},{id:'settings',label:'Application settings'},{id:'database',label:'Database settings'},{id:'connection',label:'WCC connection'},{id:'planning',label:'Migration planning'},{id:'status',label:'Migration status'},{id:'errors',label:'Content and errors'},{id:'workers',label:'Thread management'},{id:'reports',label:'Reports and audit'}];
+  readonly views=[{id:'dashboard',label:'Dashboard'},{id:'planning',label:'Create Migration Job'},{id:'status',label:'Migration Status'},{id:'settings',label:'Application settings'},{id:'database',label:'Database settings'},{id:'connection',label:'WCC connection'},{id:'errors',label:'Content and errors'},{id:'workers',label:'Thread management'},{id:'reports',label:'Reports and audit'}];
   username='';
   private loginUser='';
   signOut(){window.location.reload();}
@@ -121,7 +121,7 @@ export class AppComponent implements OnInit,OnDestroy {
     if(this.saving||!this.validRange||!this.canWrite)return;
     this.saving=true;this.error='';this.message='';
     this.http.post<Job>(this.api('/api/v1/jobs'),this.form,this.options()).subscribe({
-      next:j=>{this.saving=false;this.message='Draft saved. Discover the content before starting migration.';this.form.name='';this.select(j.id);this.refresh();},
+      next:j=>{this.saving=false;this.message='Draft saved. Discovering eligible revisions.';this.select(j.id);this.view='planning';this.refresh();this.action('discover');},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }
@@ -151,7 +151,7 @@ export class AppComponent implements OnInit,OnDestroy {
   private post(url:string,message:string){
     this.saving=true;this.error='';this.message='';
     this.http.post<void>(url,{},this.options()).subscribe({
-      next:()=>{this.saving=false;this.message=message;this.refresh();this.loadDetails();},
+      next:()=>{this.saving=false;this.message=message;if(url.endsWith('/actions/start'))this.view='status';this.refresh();this.loadDetails();},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }
