@@ -53,8 +53,12 @@ export class AppComponent implements OnInit,OnDestroy {
   environmentInfo:{name:string;mode:string;liveMigrationEnabled:boolean;workers:number;requestsPerSecond:number;tierRules:Record<string,string>;locked:boolean;adminWorkflow:boolean}|null=null;
   connectionResult='';connectionTesting=false;
   testWcc(){if(this.session?.role!=='ADMIN'||this.connectionTesting)return;this.connectionTesting=true;this.connectionResult='';this.http.post<{status:string;environment:string;elapsedMillis:number}>(this.api('/api/v1/environment/test'),{},this.options()).subscribe({next:r=>{this.connectionTesting=false;this.connectionResult=r.environment+' · '+r.status+' · '+r.elapsedMillis+' ms';},error:e=>{this.connectionTesting=false;this.connectionResult='Connection test failed: '+this.errorText(e);}});}
+  readonly storageTiers=["Standard","InfrequentAccess","Archive"];
   selectedTier="";
-  chooseTier(){this.form.targetRule=this.environmentInfo?.tierRules[this.selectedTier]??"";}
+  sourceRuleSetting="";
+  tierAvailable(tier:string){return this.settings?.mode==="demo"||(tier!=="Archive"&&!!this.environmentInfo?.tierRules[tier]);}
+  applySourceRule(){this.form.sourceRule=this.sourceRuleSetting.trim()||(this.settings?.mode==="demo"?"FileSystemRule":"");}
+  chooseTier(){this.form.targetRule=this.settings?.mode==="demo"&&this.selectedTier?"DemoOCI"+this.selectedTier:(this.environmentInfo?.tierRules[this.selectedTier]??"");}
   get remainingCount(){const s=this.summary?.states??{};return ["PENDING","RETRY_PENDING","IN_PROGRESS","VERIFYING"].reduce((n,k)=>n+(s[k]??0),0);}
   get errorCount(){const s=this.summary?.states??{};return ["FAILED","VALIDATION_FAILED","RECONCILE_REQUIRED"].reduce((n,k)=>n+(s[k]??0),0);}
   private http=inject(HttpClient);
@@ -118,7 +122,8 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   create(){
-    if(this.saving||!this.validRange||!this.canWrite)return;
+    this.applySourceRule();this.chooseTier();
+    if(this.saving||!this.validRange||!this.canWrite||!this.form.sourceRule||!this.form.targetRule||!this.tierAvailable(this.selectedTier))return;
     this.saving=true;this.error='';this.message='';
     this.http.post<Job>(this.api('/api/v1/jobs'),this.form,this.options()).subscribe({
       next:j=>{this.saving=false;this.message='Draft saved. Discovering eligible revisions.';this.select(j.id);this.view='planning';this.refresh();this.action('discover');},
