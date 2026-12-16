@@ -2,6 +2,8 @@ package com.wcc.migration.api;
 
 import com.wcc.migration.service.MigrationEngine;
 import com.wcc.migration.wcc.MigrationSettings;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.*;
@@ -25,6 +27,12 @@ public class OperationsController {
     @PostMapping("/jobs/{id}/discover")
     @ResponseStatus(HttpStatus.ACCEPTED)
     void discover(@PathVariable String id){engine.discover(id);}
+    public record StartWithTier(@NotBlank String tier,@NotNull @Positive Long eligibleCount){}
+    @PostMapping("/jobs/{id}/start-with-tier")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    void startWithTier(@PathVariable String id,@Valid @RequestBody StartWithTier request){
+        engine.startWithTier(id,request.tier(),request.eligibleCount());
+    }
     @PostMapping("/jobs/{id}/actions/{action}")
     @ResponseStatus(HttpStatus.ACCEPTED)
     void action(@PathVariable String id,@PathVariable String action){engine.action(id,action);}

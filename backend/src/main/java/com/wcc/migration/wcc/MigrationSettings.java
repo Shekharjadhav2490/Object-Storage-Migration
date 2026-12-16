@@ -10,6 +10,8 @@ import org.springframework.core.env.Environment;
 
 @Configuration
 public class MigrationSettings {
+    // Reserved internal value for manifests awaiting a destination; never a writable rule.
+    public static final String UNSELECTED_TARGET="__MIG_TIER_PENDING__";
     private final Environment env;
     public MigrationSettings(Environment env){this.env=env;}
     public String environment(){String name=env.getProperty("mig.environment","DEV");if(!Set.of("DEV","TEST","UAT","PROD").contains(name))throw new IllegalArgumentException("Invalid MIG_ENVIRONMENT");return name;}
@@ -50,16 +52,22 @@ public class MigrationSettings {
         return Arrays.stream(env.getProperty(key,"").split(",")).map(String::strip).filter(s->!s.isBlank()).collect(Collectors.toUnmodifiableSet());
     }
     public java.util.Map<String,String> tierRules(){
+        if(!real())return java.util.Map.of("Standard","DemoOCIStandard",
+            "InfrequentAccess","DemoOCIInfrequentAccess","Archive","DemoOCIArchive");
         var result=new java.util.LinkedHashMap<String,String>();
         for(String tier:java.util.List.of("Standard","InfrequentAccess")){
             String rule=env.getProperty("mig.tier."+tier.toLowerCase(java.util.Locale.ROOT),"").strip();
-            if(!rule.isEmpty()&&(!real()||set("mig.target-rules").contains(rule)))result.put(tier,rule);
+            if(!rule.isEmpty()&&!UNSELECTED_TARGET.equalsIgnoreCase(rule)&&set("mig.target-rules").contains(rule))result.put(tier,rule);
         }
         if(result.size()!=new java.util.HashSet<>(result.values()).size())throw new IllegalArgumentException("Tier rules must be distinct");
         return java.util.Map.copyOf(result);
     }
+    public boolean sourceAllowed(String source){
+        return !source.isBlank()&&!UNSELECTED_TARGET.equalsIgnoreCase(source)&&(!real()||set("mig.source-rules").contains(source));
+    }
     public boolean allowed(String source,String target){
-        return !real()||(set("mig.source-rules").contains(source)&&set("mig.target-rules").contains(target));
+        return sourceAllowed(source)&&!target.isBlank()&&!UNSELECTED_TARGET.equalsIgnoreCase(target)
+            &&(!real()||set("mig.target-rules").contains(target));
     }
     @Bean public WccGateway gateway(ObjectMapper json){
         windowOpen(); // Validate both times at startup, even in demo mode.

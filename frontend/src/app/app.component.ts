@@ -56,9 +56,23 @@ export class AppComponent implements OnInit,OnDestroy {
   readonly storageTiers=["Standard","InfrequentAccess","Archive"];
   selectedTier="";
   sourceRuleSetting="";
-  tierAvailable(tier:string){return this.settings?.mode==="demo"||(tier!=="Archive"&&!!this.environmentInfo?.tierRules[tier]);}
-  applySourceRule(){this.form.sourceRule=this.sourceRuleSetting.trim()||(this.settings?.mode==="demo"?"FileSystemRule":"");}
-  chooseTier(){this.form.targetRule=this.settings?.mode==="demo"&&this.selectedTier?"DemoOCI"+this.selectedTier:(this.environmentInfo?.tierRules[this.selectedTier]??"");}
+  readonly unselectedTarget="__MIG_TIER_PENDING__";
+  previewId="";
+  tierAvailable(tier:string){const target=this.environmentInfo?.tierRules[tier];return !!target&&target.toLowerCase()!==this.sourceRule.toLowerCase();}
+  tierLabel(tier:string){return tier==="InfrequentAccess"?"Infrequent Access":tier;}
+  get sourceRule(){return this.sourceRuleSetting.trim()||(this.settings?.mode==="demo"?"FileSystemRule":"");}
+  get preview(){return this.selectedId===this.previewId&&this.selected?.targetRule===this.unselectedTarget?this.selected:undefined;}
+  get previewMatches(){const p=this.preview;return !!p&&p.name===this.form.name.trim()&&p.fromDate===this.form.fromDate&&p.toDate===this.form.toDate&&p.sourceRule===this.sourceRule;}
+  get tierSelectionEnabled(){return this.previewMatches&&this.preview?.status==="READY"&&!this.detailLoading&&!!this.summary&&this.totalSelected>0&&!this.saving;}
+  get canStartPreview(){return this.canWrite&&this.tierSelectionEnabled&&this.tierAvailable(this.selectedTier)&&
+    (this.settings?.mode==="demo"||this.settings?.liveMigrationEnabled===true)&&this.workers?.active===0;}
+  onPlanningChange(){this.selectedTier="";this.form.targetRule="";this.portfolio=null;}
+  chooseTier(){this.form.targetRule=this.environmentInfo?.tierRules[this.selectedTier]??"";this.portfolio=null;}
+  targetLabel(rule:string){return rule===this.unselectedTarget?"Not selected":rule;}
+  continuePreview(j:Job){
+    this.form={name:j.name,fromDate:j.fromDate,toDate:j.toDate,sourceRule:j.sourceRule,targetRule:""};
+    this.sourceRuleSetting=j.sourceRule;this.selectedTier="";this.previewId=j.id;this.select(j.id);this.view="planning";
+  }
   get remainingCount(){const s=this.summary?.states??{};return ["PENDING","RETRY_PENDING","IN_PROGRESS","VERIFYING"].reduce((n,k)=>n+(s[k]??0),0);}
   get errorCount(){const s=this.summary?.states??{};return ["FAILED","VALIDATION_FAILED","RECONCILE_REQUIRED"].reduce((n,k)=>n+(s[k]??0),0);}
   private http=inject(HttpClient);
@@ -68,8 +82,8 @@ export class AppComponent implements OnInit,OnDestroy {
   private epoch=0;
   batchDays=7;batchRanges:BatchRange[]=[];portfolio:Portfolio|null=null;targetPrimaryTb=50;
   previewBatches(){this.batchRanges=[];this.http.get<BatchRange[]>(this.api('/api/v1/portfolio/plan'),{...this.options(),params:new HttpParams().set('from',this.form.fromDate).set('to',this.form.toDate).set('days',this.batchDays)}).subscribe({next:r=>this.batchRanges=r,error:e=>this.error=this.errorText(e)});}
-  useBatch(r:BatchRange){this.form={...this.form,fromDate:r.fromDate,toDate:r.toDate};}
-  loadPortfolio(){this.portfolio=null;this.http.get<Portfolio>(this.api('/api/v1/portfolio/progress'),{...this.options(),params:new HttpParams().set('source',this.form.sourceRule).set('target',this.form.targetRule)}).subscribe({next:r=>this.portfolio=r,error:e=>this.error=this.errorText(e)});}
+  useBatch(r:BatchRange){this.form={...this.form,fromDate:r.fromDate,toDate:r.toDate};this.onPlanningChange();}
+  loadPortfolio(){this.portfolio=null;this.http.get<Portfolio>(this.api('/api/v1/portfolio/progress'),{...this.options(),params:new HttpParams().set('source',this.sourceRule).set('target',this.environmentInfo?.tierRules[this.selectedTier]??'')}).subscribe({next:r=>this.portfolio=r,error:e=>this.error=this.errorText(e)});}
   period:Period='DAILY';
   history:RepositoryHistory|null=null;
   repositoryRate:RepositoryRate|null=null;
@@ -112,7 +126,7 @@ export class AppComponent implements OnInit,OnDestroy {
   get totalSelected(){return Object.values(this.summary?.states??{}).reduce((a,b)=>a+b,0);}
   get selectedProgress(){return this.totalSelected?100*(this.summary?.states['SUCCESS']??0)/this.totalSelected:0;}
   private options(){return {headers:new HttpHeaders(this.operatorKey?{'X-Migration-Operator-Key':this.operatorKey,'X-Migration-Admin-User':this.loginUser}:{})};}
-  connect(){this.repositoryRequest?.unsubscribe();this.history=null;this.repositoryRate=null;this.loginUser=this.username;this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
+  connect(){this.repositoryRequest?.unsubscribe();this.history=null;this.repositoryRate=null;this.loginUser=this.username;this.operatorKey=this.keyInput;this.keyInput='';this.dashboard=null;this.portfolio=null;this.batchRanges=[];this.settings=null;this.environmentInfo=null;this.previewId='';this.selectedTier='';this.sourceRuleSetting='';this.session=null;this.workers=null;this.rate=null;this.notices=[];this.audit=[];this.showAudit=false;this.jobs=[];this.selectedId='';this.summary=null;this.page=null;this.events=[];this.selectedItem=null;this.epoch++;this.refresh();}
   refresh(quiet=false){
     if(this.loading)return;this.loading=true;if(!quiet)this.error='';
     forkJoin({environment:this.http.get<NonNullable<AppComponent["environmentInfo"]>>(this.api('/api/v1/environment'),this.options()),dashboard:this.http.get<Dashboard>(this.api('/api/v1/dashboard'),this.options()),jobs:this.http.get<Job[]>(this.api('/api/v1/jobs'),this.options()),
@@ -122,12 +136,26 @@ export class AppComponent implements OnInit,OnDestroy {
     });
   }
   create(){
-    this.applySourceRule();this.chooseTier();
-    if(this.saving||!this.validRange||!this.canWrite||!this.form.sourceRule||!this.form.targetRule||!this.tierAvailable(this.selectedTier))return;
+    if(this.saving||!this.validRange||!this.form.name.trim()||!this.form.fromDate||!this.form.toDate||!this.canWrite||!this.sourceRule||this.environmentInfo?.locked)return;
+    this.selectedTier='';this.form.targetRule='';this.portfolio=null;
+    if(this.previewMatches&&this.preview&&['DRAFT','FAILED','READY'].includes(this.preview.status)){
+      this.action('discover');return;
+    }
     this.saving=true;this.error='';this.message='';
-    this.http.post<Job>(this.api('/api/v1/jobs'),this.form,this.options()).subscribe({
-      next:j=>{this.saving=false;this.message='Draft saved. Discovering eligible revisions.';this.select(j.id);this.view='planning';this.refresh();this.action('discover');},
+    const draft={name:this.form.name.trim(),fromDate:this.form.fromDate,toDate:this.form.toDate,sourceRule:this.sourceRule};
+    this.http.post<Job>(this.api('/api/v1/jobs/discovery-drafts'),draft,this.options()).subscribe({
+      next:j=>{this.saving=false;this.jobs=[j,...this.jobs.filter(x=>x.id!==j.id)];this.previewId=j.id;this.select(j.id);this.view='planning';this.action('discover');},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
+    });
+  }
+  startPreview(){
+    if(!this.canStartPreview||!this.preview)return;
+    const id=this.preview.id, count=this.totalSelected, tier=this.selectedTier;
+    if(!window.confirm('Start '+count+' eligible revisions to '+this.tierLabel(tier)+'? '+(this.settings?.mode==='demo'?'Simulation only.':'Real WCC storage-rule updates will be issued.')))return;
+    this.saving=true;this.error='';this.message='';
+    this.http.post<void>(this.api('/api/v1/jobs/')+encodeURIComponent(id)+'/start-with-tier',{tier,eligibleCount:count},this.options()).subscribe({
+      next:()=>{this.saving=false;this.previewId='';this.view='status';this.message='Migration started. Monitor its progress here.';this.refresh();this.loadDetails();},
+      error:e=>{this.saving=false;this.error=this.errorText(e);this.refresh(true);}
     });
   }
   select(id:string){this.view='status';this.selectedId=id;this.rate=null;this.notices=[];this.filter='';this.offset=0;this.selectedItem=null;this.attempts=[];this.summary=null;this.page=null;this.events=[];this.loadDetails();}
@@ -145,6 +173,7 @@ export class AppComponent implements OnInit,OnDestroy {
   changePage(delta:number){this.offset=Math.max(0,this.offset+delta*this.limit);this.selectedItem=null;this.attempts=[];this.loadDetails();}
   allowed(a:{id:string;states:string[]}){
     if(!this.canWrite||this.saving||!this.selected||!a.states.includes(this.selected.status))return false;
+    if(['start','resume'].includes(a.id)&&this.selected.targetRule===this.unselectedTarget)return false;
     return !['start','resume'].includes(a.id)||this.settings?.mode==='demo'||this.settings?.liveMigrationEnabled===true;
   }
   action(action:string){
@@ -156,7 +185,7 @@ export class AppComponent implements OnInit,OnDestroy {
   private post(url:string,message:string){
     this.saving=true;this.error='';this.message='';
     this.http.post<void>(url,{},this.options()).subscribe({
-      next:()=>{this.saving=false;this.message=message;if(url.endsWith('/actions/start'))this.view='status';this.refresh();this.loadDetails();},
+      next:()=>{this.saving=false;this.message=message;if(url.endsWith('/discover')){this.summary=null;this.jobs=this.jobs.map(j=>j.id===this.selectedId?{...j,status:'DISCOVERING'}:j);}if(url.endsWith('/actions/start'))this.view='status';this.refresh();this.loadDetails();},
       error:e=>{this.saving=false;this.error=this.errorText(e);}
     });
   }

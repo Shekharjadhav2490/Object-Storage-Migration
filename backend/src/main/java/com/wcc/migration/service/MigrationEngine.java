@@ -119,10 +119,12 @@ public class MigrationEngine {
     }
     public synchronized void discover(String id){
         idle();JobRow j=job(id);noOther(id);
-        if(!Set.of("DRAFT","FAILED").contains(j.status())||
+        boolean unassignedReady="READY".equals(j.status())&&MigrationSettings.UNSELECTED_TARGET.equals(j.target());
+        if((!Set.of("DRAFT","FAILED").contains(j.status())&&!unassignedReady)||
            count("SELECT COUNT(*) FROM MIG_ATTEMPT A JOIN MIG_CONTENT C ON C.ID=A.MIG_CONTENT_ID WHERE C.JOB_ID=?",id)>0)
-            throw conflict("Only an unexecuted draft or failed discovery may be rediscovered");
-        if(!settings.allowed(j.source(),j.target()))throw conflict("Storage rules not allowlisted");
+            throw conflict("Only an unexecuted draft, unassigned preview or failed discovery may be rediscovered");
+        if(MigrationSettings.UNSELECTED_TARGET.equals(j.target()) ? !settings.sourceAllowed(j.source())
+            : !settings.allowed(j.source(),j.target()))throw conflict("Storage rules not allowlisted");
         tx.executeWithoutResult(s->{
             db.update("DELETE FROM MIG_CONTENT WHERE JOB_ID=?",id);
             status(id,"DISCOVERING");event(id,"DISCOVERY_STARTED","Read-only discovery; no storage changes");
@@ -146,6 +148,25 @@ public class MigrationEngine {
         if(e instanceof WccFailure w)return w.code+": "+w.getMessage();
         return "INTERNAL: "+e.getClass().getSimpleName()+"; consult restricted server logs";
     }
+    // Keep assignment and the existing guarded start in one transaction. A rejected
+    // start must leave the manifest unassigned and available for review.
+    public synchronized void startWithTier(String id,String tier,long expectedCount){
+        idle();JobRow j=job(id);noOther(id);
+        if(!"READY".equals(j.status())||!MigrationSettings.UNSELECTED_TARGET.equals(j.target()))
+            throw conflict("Only a ready, unassigned discovery can select a destination tier");
+        String target=settings.tierRules().get(tier);
+        if(target==null||!settings.allowed(j.source(),target)||j.source().equalsIgnoreCase(target))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Destination tier is not configured for this source rule");
+        long total=count("SELECT COUNT(*) FROM MIG_CONTENT WHERE JOB_ID=?",id);
+        if(expectedCount<=0||total!=expectedCount||count("SELECT COUNT(*) FROM MIG_CONTENT WHERE JOB_ID=? AND STATUS='PENDING' AND TARGET_RULE=?",id,MigrationSettings.UNSELECTED_TARGET)!=total)
+            throw conflict("Eligible manifest changed or is empty; refresh discovery before starting");
+        tx.executeWithoutResult(s->{
+            db.update("UPDATE MIG_JOB SET TARGET_RULE=? WHERE ID=?",target,id);
+            db.update("UPDATE MIG_CONTENT SET TARGET_RULE=? WHERE JOB_ID=?",target,id);
+            event(id,"TIER_SELECTED",tier+" ("+target+")");
+            action(id,"start");
+        });
+    }
     public synchronized void action(String id,String action){
         JobRow j=job(id);
         switch(action){
@@ -153,6 +174,7 @@ public class MigrationEngine {
                 idle();noOther(id);
                 if(!Set.of("READY","PAUSED").contains(j.status()))throw conflict("Job must be ready or paused");
                 if(!gateway.demo()&&!settings.live())throw conflict("Real WCC writes disabled; discovery only");
+                if(MigrationSettings.UNSELECTED_TARGET.equals(j.target()))throw conflict("Select a destination tier before starting");
                 if(!settings.allowed(j.source(),j.target()))throw conflict("Storage rules not allowlisted");
                 if(count("SELECT COUNT(*) FROM MIG_CONTENT WHERE JOB_ID=?",id)>settings.maxRevisions())throw conflict("Job exceeds configured safety limit");
                 if(count("""

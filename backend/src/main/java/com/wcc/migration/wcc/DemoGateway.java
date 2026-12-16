@@ -14,7 +14,8 @@ public class DemoGateway implements WccGateway {
             for(int i=1;i<=3;i++){
                 long did=base+i;
                 rules.putIfAbsent(did,source);
-                consumer.accept(new Revision(did,"DEMO-"+base,""+i,day,source,1000000L*i));
+                if(source.equals(rules.get(did)))
+                    consumer.accept(new Revision(did,"DEMO-"+base,""+i,day,source,1000000L*i));
             }
         }
     }

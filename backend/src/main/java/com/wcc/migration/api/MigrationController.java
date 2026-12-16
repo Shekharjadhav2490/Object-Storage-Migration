@@ -1,6 +1,7 @@
 package com.wcc.migration.api;
 
 import com.wcc.migration.service.JobService;
+import com.wcc.migration.wcc.MigrationSettings;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.time.LocalDate;
@@ -24,6 +25,11 @@ public class MigrationController {
         @NotNull LocalDate toDate,
         @NotBlank @Size(max=100) String sourceRule,
         @NotBlank @Size(max=100) String targetRule) {}
+    public record DiscoveryDraft(
+        @NotBlank @Size(max=200) String name,
+        @NotNull LocalDate fromDate,
+        @NotNull LocalDate toDate,
+        @NotBlank @Size(max=100) String sourceRule) {}
     public record Job(String id, String name, LocalDate fromDate, LocalDate toDate,
                       String sourceRule, String targetRule, String status, LocalDateTime createdAt) {}
     public record Dashboard(long totalJobs, long draftJobs, long totalRevisions,
@@ -44,14 +50,26 @@ public class MigrationController {
     @PostMapping("/jobs")
     @ResponseStatus(HttpStatus.CREATED)
     public Job create(@Valid @RequestBody CreateJob request) {
-        if (request.fromDate().getYear()<1900 || request.toDate().getYear()>2100)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Dates must be between 1900 and 2100");
+        validateDates(request.fromDate(),request.toDate());
         if(!settings.allowed(request.sourceRule().strip(),request.targetRule().strip()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Storage rules are not allowlisted");
-        if (request.fromDate().isAfter(request.toDate()))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"From date must not be after to date");
         if (request.sourceRule().strip().equalsIgnoreCase(request.targetRule().strip()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Source and target rules must differ");
         return jobs.create(request);
+    }
+    @PostMapping("/jobs/discovery-drafts")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Job createDiscoveryDraft(@Valid @RequestBody DiscoveryDraft request) {
+        validateDates(request.fromDate(),request.toDate());
+        if(!settings.sourceAllowed(request.sourceRule().strip()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Source storage rule is not allowlisted");
+        return jobs.create(new CreateJob(request.name(),request.fromDate(),request.toDate(),
+            request.sourceRule(),MigrationSettings.UNSELECTED_TARGET));
+    }
+    private void validateDates(LocalDate from,LocalDate to){
+        if(from.isAfter(to))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"From date must not be after to date");
+        if(from.getYear()<1900||to.getYear()>2100)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Dates must be between 1900 and 2100");
     }
 }
